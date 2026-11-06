@@ -22,10 +22,16 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
-app.get('/api/products', async (req, res) => {
-  const [rows] = await db.query("SELECT * FROM products WHERE status='active'");
+app.getapp.get('/api/products', h(async (req, res) => {
+  const { q, mood, sort } = req.query;
+  let sql = "SELECT p.*, s.name store FROM products p JOIN stores s ON s.id=p.store_id WHERE p.status='active'";
+  const a = [];
+  if (q) { sql += ' AND p.name LIKE ?'; a.push(`%${q}%`); }
+  if (mood) { sql += ' AND p.mood=?'; a.push(mood); }
+  const o = { price_asc: 'p.price ASC', price_desc: 'p.price DESC', newest: 'p.id DESC' }[sort] || 'p.id ASC';
+  const [rows] = await db.query(sql + ` ORDER BY (p.store_id=1) DESC, ${o}`, a);
   res.json(rows);
-});
+}));
 
 const bcrypt = require('bcrypt'), jwt = require('jsonwebtoken');
 const sign = u => jwt.sign({ id: u.id, role: u.role, name: u.name }, process.env.JWT_SECRET, { expiresIn: '24h' });
