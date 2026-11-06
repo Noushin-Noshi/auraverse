@@ -65,4 +65,49 @@ app.post('/api/login', h(async (req, res) => {
   const [[a]] = await db.query("SELECT id FROM users WHERE role='admin'");
   if (!a) await db.query("INSERT INTO users(name,email,password,role) VALUES('Admin','admin@auraverse.com',?,'admin')", [await bcrypt.hash('admin123', 10)]);
 })().catch(console.error);
+app.get('/api/cart', auth(), h(async (req, res) => {
+  const [r] = await db.query('SELECT c.product_id,c.qty,p.name,p.price,p.image FROM cart c JOIN products p ON p.id=c.product_id WHERE c.user_id=?', [req.user.id]);
+  res.json(r);
+}));
+
+app.post('/api/cart', auth(), h(async (req, res) => {
+  const { product_id, qty = 1 } = req.body;
+  const [[p]] = await db.query('SELECT stock FROM products WHERE id=?', [product_id]);
+  if (!p || p.stock < 1) return res.status(400).json({ error: 'Out of stock' });
+  await db.query('INSERT INTO cart VALUES(?,?,?) ON DUPLICATE KEY UPDATE qty=LEAST(qty+VALUES(qty),?)', [req.user.id, product_id, qty, p.stock]);
+  res.json({ ok: 1 });
+}));
+
+app.delete('/api/cart/:pid', auth(), h(async (req, res) => {
+  await db.query('DELETE FROM cart WHERE user_id=? AND product_id=?', [req.user.id, req.params.pid]);
+  res.json({ ok: 1 });
+}));
+
+// checkout: one order, split into sub-orders per store, stock updated in a transaction
+app.post('/api/orders', auth(), h(async (req, res) => {
+  if (!req.body.address) return res.status(400).json({ error: 'Address required' });
+  const c = await db.getConnection();
+  try {
+    await c.beginTransaction();
+    const [items] = await c.query('SELECT c.product_id,c.qty,p.price,p.store_id FROM cart c JOIN products p ON p.id=c.product_id WHERE c.user_id=? FOR UPDATE', [req.user.id]);
+    if (!items.length) throw Error('Cart is empty');
+    const total = items.reduce((s, i) => s + i.price * i.qty, 0);
+    const [o] = await c.query('INSERT INTO orders(user_id,total,address) VALUES(?,?,?)', [req.user.id, total, req.body.address]);
+    const subs = {};
+    for (const i of items) {
+      const [st] = await c.query("UPDATE products SET stock=stock-? WHERE id=? AND stock>=? AND status='active'", [i.qty, i.product_id, i.qty]);
+      if (!st.affectedRows) throw Error('Not enough stock for product #' + i.product_id);
+      if (!subs[i.store_id]) {
+        const [s] = await c.query('INSERT INTO sub_orders(order_id,store_id) VALUES(?,?)', [o.insertId, i.store_id]);
+        subs[i.store_id] = s.insertId;
+        await c.query('INSERT INTO tracking(sub_order_id,stage) VALUES(?,1)', [s.insertId]);
+      }
+      await c.query('INSERT INTO order_items(sub_order_id,product_id,qty,price) VALUES(?,?,?,?)', [subs[i.store_id], i.product_id, i.qty, i.price]);
+    }
+    await c.query('DELETE FROM cart WHERE user_id=?', [req.user.id]);
+    await c.commit();
+    res.json({ order_id: o.insertId });
+  } catch (e) { await c.rollback(); res.status(400).json({ error: e.message }); }
+  finally { c.release(); }
+}));
 app.listen(process.env.PORT || 5000, () => console.log('API running'));
