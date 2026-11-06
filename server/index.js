@@ -27,4 +27,36 @@ app.get('/api/products', async (req, res) => {
   res.json(rows);
 });
 
+const bcrypt = require('bcrypt'), jwt = require('jsonwebtoken');
+const sign = u => jwt.sign({ id: u.id, role: u.role, name: u.name }, process.env.JWT_SECRET, { expiresIn: '24h' });
+const auth = (...roles) => (req, res, next) => {
+  try {
+    const u = jwt.verify((req.headers.authorization || '').slice(7), process.env.JWT_SECRET);
+    if (roles.length && !roles.includes(u.role)) return res.status(403).json({ error: 'Forbidden' });
+    req.user = u; next();
+  } catch { res.status(401).json({ error: 'Login required' }); }
+};
+const h = f => (req, res) => f(req, res).catch(e => res.status(500).json({ error: e.message }));
+
+app.post('/api/register', h(async (req, res) => {
+  const { name, email, password } = req.body;
+  if (!name || !email || !password || password.length < 6) return res.status(400).json({ error: 'Name, email, password (6+) required' });
+  const [[ex]] = await db.query('SELECT id FROM users WHERE email=?', [email]);
+  if (ex) return res.status(400).json({ error: 'Email already used' });
+  const [r] = await db.query('INSERT INTO users(name,email,password) VALUES(?,?,?)', [name, email, await bcrypt.hash(password, 10)]);
+  const u = { id: r.insertId, role: 'customer', name };
+  res.json({ token: sign(u), user: u });
+}));
+
+app.post('/api/login', h(async (req, res) => {
+  const [[u]] = await db.query('SELECT * FROM users WHERE email=?', [req.body.email]);
+  if (!u || !(await bcrypt.compare(req.body.password || '', u.password))) return res.status(401).json({ error: 'Wrong email or password' });
+  res.json({ token: sign(u), user: { id: u.id, role: u.role, name: u.name } });
+}));
+
+// default admin: admin@auraverse.com / admin123
+(async () => {
+  const [[a]] = await db.query("SELECT id FROM users WHERE role='admin'");
+  if (!a) await db.query("INSERT INTO users(name,email,password,role) VALUES('Admin','admin@auraverse.com',?,'admin')", [await bcrypt.hash('admin123', 10)]);
+})().catch(console.error);
 app.listen(process.env.PORT || 5000, () => console.log('API running'));
