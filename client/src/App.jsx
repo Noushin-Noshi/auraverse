@@ -1,78 +1,129 @@
 import { useState, useEffect } from 'react';
 import { api } from './api.js';
+import Cart from './Cart.jsx';
+import Orders from './Orders.jsx';
 
-export default function App() {
-  const [products, setProducts] = useState([]);
-  const [mood, setMood] = useState('');
-  const [q, setQ] = useState('');
-  const [err, setErr] = useState('');
+const MOODS = ['Cute', 'Elegant', 'Minimal', 'Modest', 'Party', 'Casual'];
 
-  const loadProducts = () => {
-    let url = '/products?';
-    if (mood) url += `mood=${mood}&`;
-    if (q) url += `q=${q}&`;
-    api(url).then(setProducts).catch(e => setErr(e.message));
-  };
+function Auth({ onLogin }) {  
+  const [reg, setReg] = useState(false), [f, setF] = useState({}), [err, setErr] = useState('');  
+  const s = k => e => setF({ ...f, [k]: e.target.value });  
+  const go = async () => {    
+    try {      
+      const d = await api(reg ? '/register' : '/login', 'POST', f);      
+      localStorage.token = d.token; 
+      localStorage.user = JSON.stringify(d.user); 
+      onLogin(d.user);    
+    } catch (e) { 
+      setErr(e.message); 
+    }  
+  };  
+  return (    
+    <main>      
+      <h2>{reg ? 'Register' : 'Login'}</h2>      
+      <div className="row">        
+        {reg && <input placeholder="Name" onChange={s('name')} />}        
+        <input placeholder="Email" onChange={s('email')} />        
+        <input type="password" placeholder="Password" onChange={s('password')} />        
+        <button onClick={go}>{reg ? 'Sign up' : 'Login'}</button>      
+      </div>      
+      <p className="err">{err}</p>      
+      <a href="#" onClick={e => { e.preventDefault(); setReg(!reg); }}>
+        {reg ? 'Have an account? Login' : 'New here? Register'}
+      </a>    
+    </main>  );
+}
 
-  useEffect(() => { loadProducts(); }, [mood, q]);
+function Shop({ user, go }) {
+  const [list, setList] = useState([]), [q, setQ] = useState(''), [mood, setMood] = useState(''), [msg, setMsg] = useState('');  
+  
+  const load = () => api(`/products?q=${encodeURIComponent(q)}&mood=${mood}`).then(setList);  
+  useEffect(() => { load(); }, [mood]);  
 
-  return (
-    <div style={{ fontFamily: 'Arial, sans-serif', background: '#fdfbfb', minHeight: '100vh', color: '#333' }}>
-      {/* Header */}
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '20px 40px', background: '#fff', borderBottom: '1px solid #eaeaea' }}>
-        <h1 style={{ color: '#5a2d82', margin: 0, fontSize: '26px' }}>AuraVerse</h1>
-        <nav style={{ display: 'flex', gap: '20px' }}>
-          <button style={{ background: 'none', border: 'none', fontSize: '16px', fontWeight: 'bold', color: '#5a2d82', cursor: 'pointer' }}>Shop</button>
-        </nav>
-      </header>
+  const add = async id => {    
+    if (!user) return go('auth');    
+    try { 
+      await api('/cart', 'POST', { product_id: id }); 
+      setMsg('Added to cart ✓'); 
+    } catch (e) { 
+      setMsg(e.message); 
+    }  
+  };  
 
-      {err && <div style={{ background: '#f8d7da', color: '#721c24', padding: '10px', textAlign: 'center' }}>{err}</div>}
+  const jump = id => document.getElementById(id).scrollIntoView({ behavior: 'smooth' });  
 
-      {/* Hero Section & Search/Filters */}
-      <main style={{ padding: '40px' }}>
-        <div style={{ textAlign: 'center', marginBottom: '40px', background: 'linear-gradient(135deg, #fce4ec 0%, #f3e5f5 100%)', padding: '40px', borderRadius: '12px' }}>
-          <h2 style={{ fontSize: '32px', color: '#4a148c', marginBottom: '20px' }}>What are you looking for today?</h2>
-          <div style={{ margin: '20px 0' }}>
-            <input 
-              type="text" 
-              placeholder="Search products..." 
-              value={q} 
-              onChange={e => setQ(e.target.value)}
-              style={{ padding: '12px 20px', width: '350px', borderRadius: '25px', border: '1px solid #ccc', outline: 'none', fontSize: '16px' }} 
-            />
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '20px' }}>
-            {['Cute', 'Elegant', 'Minimal', 'Modest', 'Party', 'Casual'].map(m => (
-              <button 
-                key={m} 
-                onClick={() => setMood(mood === m ? '' : m)}
-                style={{ padding: '8px 18px', borderRadius: '20px', border: '1px solid #5a2d82', background: mood === m ? '#5a2d82' : '#fff', color: mood === m ? '#fff' : '#5a2d82', cursor: 'pointer', fontWeight: '500' }}
-              >
-                {m}
-              </button>
-            ))}
-          </div>
-        </div>
+  return (    
+    <main>      
+      <section className="hero">        
+        <h1>What are you looking for today?</h1>        
+        <div className="ask">          
+          <input 
+            value={q} 
+            placeholder="Budget 2000, birthday tomorrow, pink/black" 
+            onChange={e => setQ(e.target.value)} 
+            onKeyDown={e => e.key === 'Enter' && load()} 
+          />          
+          <button onClick={load}>Ask AuraVerse</button>        
+        </div>        
+        <div className="row">          
+          <button className="ghost" onClick={() => jump('moods')}>Explore My Style</button>          
+          <button className="ghost" onClick={() => jump('shop')}>Shop Now</button>        
+        </div>        
+        <div id="moods" className="chips">          
+          <span>What's your vibe?</span>          
+          {MOODS.map(m => (
+            <button key={m} className={mood === m ? 'on' : ''} onClick={() => setMood(mood === m ? '' : m)}>
+              {m}
+            </button>
+          ))}        
+        </div>      
+      </section>      
+      <h2 id="shop">Made for You by AuraVerse</h2>      
+      <p>{msg}</p>      
+      <div className="grid">        
+        {list.map(p => (          
+          <div className="card" key={p.id}>            
+            <div className="img" style={{ backgroundImage: `url(${p.image})` }}>              
+              {p.old_price && <span className="badge">Sale</span>}
+              <span className="heart">♡</span>
+            </div>            
+            <b>{p.name}</b>
+            <small>{p.store}</small>            
+            <div className="price">              
+              <span>BDT {p.price}{p.old_price && <s>{p.old_price}</s>}</span>              
+              {p.stock > 0 ? <button className="plus" onClick={() => add(p.id)}>+</button> : <em>Out of stock</em>}            
+            </div>            
+            {p.stock > 0 && p.stock <= 5 && <div className="low">Only {p.stock} left</div>}          
+          </div>        
+        ))}      
+      </div>    
+    </main>  );
+}
 
-        {/* Product Grid */}
-        <h3 style={{ fontSize: '22px', color: '#333', marginBottom: '20px', borderBottom: '2px solid #5a2d82', paddingBottom: '8px', display: 'inline-block' }}>Made for You by AuraVerse</h3>
-        
-        {products.length === 0 ? (
-          <p style={{ textAlign: 'center', color: '#777', padding: '40px' }}>No products found.</p>
-        ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '25px' }}>
-            {products.map(p => (
-              <div key={p.id} style={{ border: '1px solid #eaeaea', borderRadius: '10px', padding: '15px', background: '#fff', boxShadow: '0 4px 10px rgba(0,0,0,0.03)' }}>
-                <img src={p.image || 'https://via.placeholder.com/150'} alt={p.name} style={{ width: '100%', height: '200px', objectFit: 'cover', borderRadius: '8px' }} />
-                <h4 style={{ margin: '12px 0 6px', fontSize: '18px', color: '#222' }}>{p.name}</h4>
-                <p style={{ color: '#5a2d82', fontWeight: 'bold', margin: '0 0 8px', fontSize: '16px' }}>BDT {p.price}</p>
-                <p style={{ color: '#777', fontSize: '13px', margin: '0 0 15px' }}>Store: {p.store}</p>
-                <button style={{ width: '100%', padding: '10px', background: '#5a2d82', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>Add to Cart</button>
-              </div>
-            ))}
-          </div>
-        )}
-      </main>
-    </div>
-  );
+export default function App() {  
+  const [user, setUser] = useState(() => JSON.parse(localStorage.user || 'null')), 
+        [page, go] = useState('shop');  
+
+  const logout = () => { 
+    localStorage.clear(); 
+    setUser(null); 
+    go('shop'); 
+  };  
+
+  const admin = user && ['admin', 'seller'].includes(user.role);  
+
+  return (    
+    <>      
+      <nav>        
+        <b>AuraVerse</b>        
+        <button onClick={() => go('shop')}>Shop</button>        
+        {user && <button onClick={() => go('cart')}>Cart</button>}        
+        {user && <button onClick={() => go('orders')}>{admin ? 'Manage orders' : 'My orders'}</button>}        
+        {user ? <button onClick={logout}>Logout ({user.name})</button> : <button onClick={() => go('auth')}>Login</button>}      
+      </nav>      
+      {page === 'shop' && <Shop user={user} go={go} />}      
+      {page === 'auth' && <Auth onLogin={u => { setUser(u); go('shop'); }} />}      
+      {page === 'cart' && <Cart go={go} />}      
+      {page === 'orders' && <Orders admin={admin} />}    
+    </>  );
 }
