@@ -1,11 +1,16 @@
-export const API = import.meta.env.VITE_API || 'http://localhost:5000/api';
-export const api = (p, m = 'GET', b) =>
-  fetch(API + p, { 
-    method: m, 
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.token || '') }, 
-    body: b && JSON.stringify(b) 
-  }).then(async r => { 
-    const d = await r.json(); 
-    if (!r.ok) throw Error(d.error); 
-    return d; 
+const API_URL = 'http://localhost:5000/api';
+
+export async function api(endpoint, method = 'GET', data) {
+  const token = localStorage.getItem('token');
+  const res = await fetch(API_URL + endpoint, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token && { Authorization: `Bearer ${token}` })
+    },
+    ...(data && { body: JSON.stringify(data) })
   });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error || 'Something went wrong');
+  return json;
+}

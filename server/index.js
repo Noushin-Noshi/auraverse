@@ -2,6 +2,8 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const mysql = require('mysql2/promise');
+const bcrypt = require('bcrypt');
+const jwt = require('jsonwebtoken');
 
 const db = mysql.createPool({
   host: process.env.DB_HOST,
@@ -13,6 +15,20 @@ const db = mysql.createPool({
 const app = express();
 app.use(cors(), express.json());
 
+// --- Helper Functions & Middleware (সবার উপরে থাকতে হবে) ---
+const sign = u => jwt.sign({ id: u.id, role: u.role, name: u.name }, process.env.JWT_SECRET, { expiresIn: '24h' });
+
+const auth = (...roles) => (req, res, next) => {  
+  try {    
+    const u = jwt.verify((req.headers.authorization || '').slice(7), process.env.JWT_SECRET);    
+    if (roles.length && !roles.includes(u.role)) return res.status(403).json({ error: 'Forbidden' });    
+    req.user = u; next();  
+  } catch { res.status(401).json({ error: 'Login required' }); }
+};
+
+const h = f => (req, res) => f(req, res).catch(e => res.status(500).json({ error: e.message }));
+
+// --- Routes ---
 app.get('/api/health', async (req, res) => {
   try {
     await db.query('SELECT 1');
@@ -22,7 +38,7 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
-app.getapp.get('/api/products', h(async (req, res) => {
+app.get('/api/products', h(async (req, res) => {
   const { q, mood, sort } = req.query;
   let sql = "SELECT p.*, s.name store FROM products p JOIN stores s ON s.id=p.store_id WHERE p.status='active'";
   const a = [];
@@ -32,17 +48,6 @@ app.getapp.get('/api/products', h(async (req, res) => {
   const [rows] = await db.query(sql + ` ORDER BY (p.store_id=1) DESC, ${o}`, a);
   res.json(rows);
 }));
-
-const bcrypt = require('bcrypt'), jwt = require('jsonwebtoken');
-const sign = u => jwt.sign({ id: u.id, role: u.role, name: u.name }, process.env.JWT_SECRET, { expiresIn: '24h' });
-const auth = (...roles) => (req, res, next) => {
-  try {
-    const u = jwt.verify((req.headers.authorization || '').slice(7), process.env.JWT_SECRET);
-    if (roles.length && !roles.includes(u.role)) return res.status(403).json({ error: 'Forbidden' });
-    req.user = u; next();
-  } catch { res.status(401).json({ error: 'Login required' }); }
-};
-const h = f => (req, res) => f(req, res).catch(e => res.status(500).json({ error: e.message }));
 
 app.post('/api/register', h(async (req, res) => {
   const { name, email, password } = req.body;
@@ -65,6 +70,7 @@ app.post('/api/login', h(async (req, res) => {
   const [[a]] = await db.query("SELECT id FROM users WHERE role='admin'");
   if (!a) await db.query("INSERT INTO users(name,email,password,role) VALUES('Admin','admin@auraverse.com',?,'admin')", [await bcrypt.hash('admin123', 10)]);
 })().catch(console.error);
+
 app.get('/api/cart', auth(), h(async (req, res) => {
   const [r] = await db.query('SELECT c.product_id,c.qty,p.name,p.price,p.image FROM cart c JOIN products p ON p.id=c.product_id WHERE c.user_id=?', [req.user.id]);
   res.json(r);
@@ -110,4 +116,5 @@ app.post('/api/orders', auth(), h(async (req, res) => {
   } catch (e) { await c.rollback(); res.status(400).json({ error: e.message }); }
   finally { c.release(); }
 }));
+
 app.listen(process.env.PORT || 5000, () => console.log('API running'));
