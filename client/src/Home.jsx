@@ -14,7 +14,7 @@ export default function Home({ ctx }) {
     api(`/near?lat=${CENTER[0]}&lng=${CENTER[1]}&radius=5`).then(r => setNear(r.slice(0, 3))).catch(() => {});
   }, []);
 
-  const ask = () => q.trim() ? ctx.go('shop', { q: q.trim() }) : setHint('Please type something, e.g., dress under 1000');
+  const ask = () => q.trim() ? ctx.go('ask', { q: q.trim() }) : setHint('Please type something, e.g., dress under 1000');
   const mine = all.filter(p => p.store_id === 1);
   
   const row = (title, items, arg) => items.length > 0 && (
@@ -58,6 +58,15 @@ export default function Home({ ctx }) {
         </div>
       </section>
 
+      <section>
+        <div className="sec"><h2>Complete Your Look</h2></div>
+        <div className="card"><p>Dress, bag, shoes, jewellery and perfume together, always within your budget.</p><button onClick={() => ctx.go('ask', { tab: 'budget' })}>Build my look</button></div>
+      </section>
+      <section>
+        <div className="sec"><h2>Find a Gift</h2></div>
+        <div className="card"><p>Four quick steps: who, occasion, budget, style.</p><button onClick={() => ctx.go('ask', { tab: 'gift' })}>Open Gift Finder</button></div>
+      </section>
+
       <section id="moods">
         <div className="sec"><h2>Shop by Mood</h2></div>
         <div className="chips">{MOODS.map(m => <button key={m} onClick={() => ctx.go('shop', { mood: m })}>{m}</button>)}</div>
@@ -67,7 +76,7 @@ export default function Home({ ctx }) {
       
       <section className="helpbar">
         <b>Need help? Ask AuraVerse AI</b>
-        <button onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>Ask now</button>
+        <button onClick={() => ctx.go('ask')}>Ask now</button>
       </section>
     </main>
   );

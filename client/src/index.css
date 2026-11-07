@@ -438,3 +438,7 @@ main.wide{max-width:1300px}
 .form label span{display:flex;gap:6px;align-items:center}
 .reply{background:#f4f4f4;border-radius:10px;padding:6px 10px;margin:4px 0;font-size:14px}
 .reply.staff{background:#fbeef4}
+.bundle{margin:12px 0;max-width:520px}
+.prog{height:6px;background:#eee;border-radius:99px;margin:10px 0}.prog i{display:block;height:100%;background:var(--plum);border-radius:99px}
+.opt{display:block;width:100%;text-align:left;background:#fff;color:#2b1a24;border:1px solid #d9c3cf;border-radius:14px;margin:6px 0;padding:12px}
+.buildlook{width:100%;margin-top:6px;font-size:13px}

@@ -17,6 +17,7 @@ import NearMe from './NearMe.jsx';
 import Mall from './Mall.jsx';
 import Notifications from './Notifications.jsx';
 import Help from './Help.jsx';
+import Ask from './Ask.jsx';
 
 export default function App() {
   const [user, setUser] = useState(() => JSON.parse(localStorage.user || 'null'));
@@ -83,6 +84,7 @@ export default function App() {
         {['Fashion', 'Beauty', 'Care', 'Lifestyle'].map(c => <button key={c} onClick={() => go('shop', { category: c })}>{c}</button>)}
         <button onClick={() => go('stores')}>Shops</button>
         <button className="nm" onClick={() => go('near')}>Near Me</button>
+        <button onClick={() => go('ask')}>Ask AI</button>
         <span className="sp" />
         <button onClick={() => needLogin('wishlist')}>Wishlist{wishIds.size > 0 && <i className="cnt">{wishIds.size}</i>}</button>
         <button onClick={() => needLogin('cart')}>Cart{cartCount > 0 && <i className="cnt">{cartCount}</i>}</button>
@@ -110,6 +112,7 @@ export default function App() {
       {page === 'mall' && <Mall id={arg} ctx={ctx} />}
       {page === 'notifications' && user && <Notifications ctx={ctx} />}
       {page === 'help' && user && <Help ctx={ctx} />}
+      {page === 'ask' && <Ask key={JSON.stringify(arg)} ctx={ctx} arg={arg} />}
 
       {toast && <div className="toast">{toast}</div>}
       {wa && <a className="wa" target="_blank" rel="noreferrer" href={`https://wa.me/${wa}?text=${encodeURIComponent('Hi! I have a question about AuraVerse.')}`}>💬 WhatsApp</a>}
