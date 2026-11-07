@@ -2,10 +2,11 @@ import { useState, useEffect } from 'react';
 import { api } from './api.js';
 import ProductCard, { cardProps } from './ProductCard.jsx';
 import { CENTER } from './NearMe.jsx';
+import Visual from './Visual.jsx';
 
 const MOODS = ['Cute', 'Elegant', 'Minimal', 'Modest', 'Party', 'Casual'];
 const POS = { lat: CENTER[0], lng: CENTER[1] };
-const TABS = [['copilot', 'Ask AuraVerse'], ['budget', 'Smart budget'], ['gift', 'Gift finder']];
+const TABS = [['copilot', 'Ask AuraVerse'], ['budget', 'Smart budget'], ['gift', 'Gift finder'], ['visual', 'Find similar']];
 
 export function Bundle({ b, title, ctx }) {
   const [busy, setBusy] = useState(false);
@@ -146,6 +147,7 @@ export default function Ask({ ctx, arg }) {
           {tab === 'copilot' && <Copilot ctx={ctx} init={a.q} />}
           {tab === 'budget' && <Budget ctx={ctx} goGift={() => setTab('gift')} />}
           {tab === 'gift' && <Gift ctx={ctx} />}
+          {tab === 'visual' && <Visual ctx={ctx} />}
         </>
       )}
     </main>

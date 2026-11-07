@@ -8,14 +8,17 @@ const MOODS = ['Cute', 'Elegant', 'Minimal', 'Modest', 'Party', 'Casual'];
 export default function Home({ ctx }) {
   const [all, setAll] = useState([]), [q, setQ] = useState(''), [hint, setHint] = useState('');
   const [near, setNear] = useState([]);
+  const [rec, setRec] = useState([]);
 
   useEffect(() => { 
     api('/products').then(setAll); 
     api(`/near?lat=${CENTER[0]}&lng=${CENTER[1]}&radius=5`).then(r => setNear(r.slice(0, 3))).catch(() => {});
   }, []);
 
+  useEffect(() => { api('/recommended').then(setRec).catch(() => {}); }, [ctx.user]);
+
   const ask = () => q.trim() ? ctx.go('ask', { q: q.trim() }) : setHint('Please type something, e.g., dress under 1000');
-  const mine = all.filter(p => p.store_id === 1);
+  const mine = (rec.length ? rec : all).filter(p => p.store_id === 1);
   
   const row = (title, items, arg) => items.length > 0 && (
     <section>

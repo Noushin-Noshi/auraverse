@@ -9,7 +9,7 @@ dotenv.config();
 
 const app = express();
 
-// --- Security, Rate Limiter & JSON Limits (Step 16) ---
+// --- Security, Rate Limiter & JSON Limits ---
 app.set('trust proxy', 1);
 app.use(cors({ origin: process.env.CLIENT_URL || true }), express.json({ limit: '8mb' }));
 const rl = (max, ms) => {
@@ -23,6 +23,14 @@ const rl = (max, ms) => {
 app.use('/api/ai', rl(15, 60 * 1000));
 app.use('/api/login', rl(10, 15 * 60 * 1000));
 app.use('/api/register', rl(10, 60 * 60 * 1000));
+
+// Step 17: Auto recompute scores on new orders or reviews
+app.use((req, res, next) => {
+  if (req.method === 'POST' && (req.path === '/api/orders' || req.path === '/api/reviews')) {
+    res.on('finish', () => { if (res.statusCode < 300) recomputeScores().catch(console.error); });
+  }
+  next();
+});
 
 // Database connection pool
 const db = mysql.createPool({
@@ -72,7 +80,7 @@ app.get('/api/categories', h(async (req, res) => {
   res.json(r);
 }));
 
-// Settings endpoints (WhatsApp configuration)
+// Settings endpoints
 app.get('/api/settings', h(async (req, res) => {
   const [r] = await db.query('SELECT k,v FROM settings');
   res.json(Object.fromEntries(r.map(x => [x.k, x.v])));
@@ -108,7 +116,7 @@ app.get('/api/products', h(async (req, res) => {
 
 app.get('/api/products/:id', h(async (req, res) => {  
   const [[p]] = await db.query(PSEL + " WHERE p.id=? AND p.status='active'", [req.params.id]);  
-  if (p) db.query('INSERT INTO product_views(product_id) VALUES(?)', [p.id]).catch(() => {});
+  if (p) db.query('INSERT INTO product_views(product_id,user_id) VALUES(?,?)', [p.id, (optUser(req) || {}).id || null]).catch(() => {});
   p ? res.json(p) : res.status(404).json({ error: 'Product not found' });  
 }));
 
@@ -296,7 +304,7 @@ app.post('/api/orders', auth(), h(async (req, res) => {
   }
 }));
 
-// --- ORDER TRACKING & SHAREABLE LINK ENDPOINTS ---
+// --- ORDER TRACKING ENDPOINTS ---
 
 const STAGES = ['Placed', 'Confirmed', 'Packed', 'Courier', 'In Transit', 'Out for Delivery', 'Delivered'];
 const SUB = `SELECT so.*, o.address, o.created_at, s.name store FROM sub_orders so JOIN orders o ON o.id=so.order_id JOIN stores s ON s.id=so.store_id`;
@@ -424,7 +432,7 @@ app.get('/api/admin/stats', auth('admin'), h(async (req, res) => {
   res.json({ ...t, views: v.views, cust: r.cust, rep: r.rep, daily, popular, cats, low });
 }));
 
-// ================= Step 16: AI Shopper & Copilot =================
+// ================= Step 16 & 17: AI Shopper, Smart Score & Visual Search =================
 const MOODS = ['Cute', 'Elegant', 'Minimal', 'Modest', 'Party', 'Casual'];
 const KINDS = {
   dress: /\b(dress|kurti|abaya|saree|sari|gown|top|kameez|salwar|maxi|skirt)/i,
@@ -510,6 +518,79 @@ const loadPool = async () => {
   return rows.map(p => ({ ...p, _kind: kindOf(p), _colors: colorsOf(p) }));
 };
 const withScores = (pool, f) => pool.map(p => ({ ...p, _score: scoreOf(p, f) }));
+
+// Smart Score & Weights (Step 17)
+const DEFAULT_W = { rating: 30, sales: 25, stock: 10, price: 10, reviews: 15, pref: 10 };
+const getWeights = async () => {
+  const [[r]] = await db.query("SELECT v FROM settings WHERE k='score_weights'");
+  try { return { ...DEFAULT_W, ...JSON.parse(r ? r.v : '{}') }; } catch { return DEFAULT_W; }
+};
+const recomputeScores = async () => {
+  const w = await getWeights();
+  const [ps] = await db.query("SELECT p.id,p.rating,p.sold,p.stock,p.price,p.old_price,(SELECT COUNT(*) FROM reviews r WHERE r.product_id=p.id AND r.hidden=0) rc FROM products p WHERE p.status='active'");
+  const maxSold = Math.max(1, ...ps.map(p => p.sold));
+  for (const p of ps) {
+    const disc = p.old_price > p.price ? Math.min((p.old_price - p.price) / p.old_price, 0.3) / 0.3 : 0;
+    const s = w.rating * (p.rating / 5) + w.sales * (p.sold / maxSold) + w.stock * (p.stock > 0 ? Math.min(p.stock, 20) / 20 : 0) + w.price * disc + w.reviews * Math.min(p.rc, 20) / 20;
+    await db.query('UPDATE products SET smart_score=? WHERE id=?', [Math.round(s * 100) / 100, p.id]);
+  }
+};
+setInterval(() => recomputeScores().catch(console.error), 5 * 60 * 1000);
+recomputeScores().catch(console.error);
+
+app.get('/api/admin/score-weights', auth('admin'), h(async (req, res) => res.json(await getWeights())));
+app.put('/api/admin/score-weights', auth('admin'), h(async (req, res) => {
+  const w = {};
+  for (const k of Object.keys(DEFAULT_W)) {
+    const v = +req.body[k];
+    if (!(v >= 0 && v <= 100)) return res.status(400).json({ error: `${k}: enter a number from 0 to 100` });
+    w[k] = v;
+  }
+  await db.query("INSERT INTO settings(k,v) VALUES('score_weights',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", [JSON.stringify(w)]);
+  await recomputeScores();
+  res.json(w);
+}));
+
+// Personalised Recommended Endpoint (Step 17)
+app.get('/api/recommended', h(async (req, res) => {
+  const u = optUser(req), w = await getWeights();
+  const [rows] = await db.query(PSEL + " WHERE p.status='active'");
+  const cat = {}, mood = {};
+  if (u) {
+    const [seen] = await db.query(`SELECT p.category_id c, p.mood m FROM products p WHERE p.id IN (SELECT product_id FROM wishlist WHERE user_id=?)
+      OR p.id IN (SELECT i.product_id FROM order_items i JOIN sub_orders so ON so.id=i.sub_order_id JOIN orders o ON o.id=so.order_id WHERE o.user_id=?)
+      OR p.id IN (SELECT product_id FROM (SELECT product_id FROM product_views WHERE user_id=? ORDER BY id DESC LIMIT 20) v)`, [u.id, u.id, u.id]);
+    seen.forEach(s => { cat[s.c] = (cat[s.c] || 0) + 1; mood[s.m] = (mood[s.m] || 0) + 1; });
+  }
+  const mc = Math.max(1, ...Object.values(cat)), mm = Math.max(1, ...Object.values(mood));
+  const ranked = rows.map(p => ({ ...p, fit: p.smart_score + w.pref * (0.5 * (cat[p.category_id] || 0) / mc + 0.5 * (mood[p.mood] || 0) / mm) }))
+    .sort((a, b) => b.fit - a.fit);
+  res.json(ranked.slice(0, 20));
+}));
+
+// Visual Search Endpoint (Step 17)
+app.post('/api/ai/visual', h(async (req, res) => {
+  const { image, mime } = req.body;
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime) || typeof image !== 'string' || !image) return res.status(400).json({ error: 'Please upload a JPG, PNG or WebP photo' });
+  if (image.length * 0.75 > 5 * 1024 * 1024) return res.status(400).json({ error: 'Photo must be 5 MB or smaller' });
+  if (!process.env.GEMINI_API_KEY) return res.json({ ok: false, message: 'Visual search is not switched on yet. You can still search with words.' });
+  const a = await gemini([
+    { text: `Describe this fashion item for a product search. Return ONLY JSON: {"kind": one of ${JSON.stringify(Object.keys(KINDS))}, "colors": string[] (English colour words), "mood": one of ${JSON.stringify(MOODS)} or null, "keywords": string[] (up to 5 English words such as pattern, fabric, style)}` },
+    { inline_data: { mime_type: mime, data: image } },
+  ], 8000);
+  if (!a) return res.json({ ok: false, message: 'I could not read the photo right now. Please try again or search with words.' });
+  const f = {
+    kinds: KINDS[a.kind] ? [a.kind] : [],
+    colors: (Array.isArray(a.colors) ? a.colors : []).map(x => String(x).toLowerCase()).filter(x => COLORS.includes(x)),
+    moods: MOODS.includes(a.mood) ? [a.mood] : [],
+    keywords: (Array.isArray(a.keywords) ? a.keywords : []).map(x => String(x).toLowerCase().slice(0, 20)).slice(0, 5),
+  };
+  const pool = withScores(await loadPool(), f);
+  const matches = pool.filter(p => (!f.kinds.length || f.kinds.includes(p._kind)) && hits(p, f)).sort((a2, b) => b._score - a2._score).slice(0, 12);
+  logAI(req, 'visual', 'photo', { ids: matches.map(p => p.id), f }, 1);
+  if (!matches.length) return res.json({ ok: false, message: 'No similar items found right now. Try another photo.' });
+  res.json({ ok: true, message: `${matches.length} similar item${matches.length > 1 ? 's' : ''} found.`, ...(await groups(matches, req.body, 12)) });
+}));
 
 const SLOTS = [['dress'], ['bag'], ['shoes'], ['jewellery'], ['perfume', 'hijab']];
 const GIFT_SLOTS = [['perfume'], ['jewellery'], ['bag', 'hijab'], ['beauty']];
