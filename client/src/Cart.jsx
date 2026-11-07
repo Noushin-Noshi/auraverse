@@ -4,14 +4,16 @@ import { api } from './api.js';
 export default function Cart({ go }) {  
   const [items, setItems] = useState([]), [addr, setAddr] = useState(''), [err, setErr] = useState('');  
   
-  const load = () => api('/cart').then(setItems);  
+  // Added '/api' prefix to cart load endpoint
+  const load = () => api('/api/cart').then(setItems);  
   useEffect(() => { load(); }, []);  
 
   const total = items.reduce((s, i) => s + i.price * i.qty, 0);  
 
   const order = async () => { 
     try { 
-      await api('/orders', 'POST', { address: addr }); 
+      // Added '/api' prefix to orders endpoint
+      await api('/api/orders', 'POST', { address: addr }); 
       go('orders'); 
     } catch (e) { 
       setErr(e.message); 
@@ -26,7 +28,8 @@ export default function Cart({ go }) {
           <img src={i.image} width="50" style={{ borderRadius: '8px' }} />
           <span>{i.name} × {i.qty}</span>
           <b>BDT {i.price * i.qty}</b>          
-          <button onClick={() => api('/cart/' + i.product_id, 'DELETE').then(load)}>Remove</button>        
+          {/* Added '/api' prefix to delete cart item endpoint */}
+          <button onClick={() => api('/api/cart/' + i.product_id, 'DELETE').then(load)}>Remove</button>        
         </div>      
       ))}      
       {items.length ? (        

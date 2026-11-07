@@ -6,12 +6,14 @@ const STAGES = ['Placed', 'Confirmed', 'Packed', 'Courier', 'In Transit', 'Out f
 export default function Orders({ admin }) {
   const [list, setList] = useState([]), [msg, setMsg] = useState('');
 
-  const load = () => api(admin ? '/admin/orders' : '/orders').then(setList).catch(e => setMsg(e.message));
+  // Added '/api' prefix to match backend routes
+  const load = () => api(admin ? '/api/admin/orders' : '/api/orders').then(setList).catch(e => setMsg(e.message));
   useEffect(() => { load(); }, [admin]);
 
   const advance = async id => {
     try {
-      await api(`/suborders/${id}/advance`, 'PATCH');
+      // Added '/api' prefix here as well
+      await api(`/api/suborders/${id}/advance`, 'PATCH');
       load();
     } catch (e) {
       setMsg(e.message);

@@ -1,6 +1,6 @@
 export async function api(path, method = 'GET', body) {
   const token = localStorage.getItem('token');
-  const res = await fetch('http://localhost:5000/api' + path, {
+  const res = await fetch('http://localhost:5000' + path, {
     method,
     headers: {
       'Content-Type': 'application/json',

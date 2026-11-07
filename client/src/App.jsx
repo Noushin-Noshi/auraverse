@@ -10,7 +10,8 @@ function Auth({ onLogin }) {
   const s = k => e => setF({ ...f, [k]: e.target.value });  
   const go = async () => {    
     try {      
-      const d = await api(reg ? '/register' : '/login', 'POST', f);      
+      // Added '/api' prefix to register and login endpoints
+      const d = await api(reg ? '/api/register' : '/api/login', 'POST', f);      
       localStorage.token = d.token; 
       localStorage.user = JSON.stringify(d.user); 
       onLogin(d.user);    
@@ -37,13 +38,15 @@ function Auth({ onLogin }) {
 function Shop({ user, go }) {
   const [list, setList] = useState([]), [q, setQ] = useState(''), [mood, setMood] = useState(''), [msg, setMsg] = useState('');  
   
-  const load = () => api(`/products?q=${encodeURIComponent(q)}&mood=${mood}`).then(setList);  
+  // Added '/api' prefix to products endpoint
+  const load = () => api(`/api/products?q=${encodeURIComponent(q)}&mood=${mood}`).then(setList);  
   useEffect(() => { load(); }, [mood]);  
 
   const add = async id => {    
     if (!user) return go('auth');    
     try { 
-      await api('/cart', 'POST', { product_id: id }); 
+      // Added '/api' prefix to cart endpoint
+      await api('/api/cart', 'POST', { product_id: id }); 
       setMsg('Added to cart ✓'); 
     } catch (e) { 
       setMsg(e.message); 
