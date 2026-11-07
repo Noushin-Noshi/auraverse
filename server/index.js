@@ -11,12 +11,14 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// Database connection pool
+// Database connection pool (with Step 8 requirements)
 const db = mysql.createPool({
   host: process.env.DB_HOST || 'localhost',
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASS || '',
-  database: 'auraverse'
+  database: 'auraverse',
+  decimalNumbers: true,
+  dateStrings: ['DATE']
 });
 
 // JWT sign helper
@@ -61,16 +63,31 @@ app.put('/api/admin/settings', auth('admin'), h(async (req, res) => {
   res.json({ whatsapp: w });
 }));
 
-// Products endpoint with filters (Search, Mood, Sorting & AuraVerse priority)
+// --- PRODUCTS ENDPOINTS (STEP 8 UPDATED) ---
+
+const BADGE = `CASE WHEN p.old_price IS NOT NULL AND p.old_price>p.price THEN 'Sale' WHEN p.created_at>NOW()-INTERVAL 14 DAY THEN 'New' WHEN p.sold>=200 THEN 'Best seller' WHEN p.sold>=150 THEN 'Trending' ELSE '' END`;
+const PSEL = `SELECT p.*, s.name store, c.name category, ${BADGE} AS badge FROM products p JOIN stores s ON s.id=p.store_id LEFT JOIN categories c ON c.id=p.category_id`;
+
 app.get('/api/products', h(async (req, res) => {  
-  const { q, mood, sort } = req.query;  
-  let sql = "SELECT p.*, s.name store FROM products p JOIN stores s ON s.id=p.store_id WHERE p.status='active'";  
+  const { q, mood, category, min, max, rating, instock, sale, sort } = req.query;  
+  let sql = PSEL + " WHERE p.status='active'";  
   const a = [];  
   if (q) { sql += ' AND p.name LIKE ?'; a.push(`%${q}%`); }  
   if (mood) { sql += ' AND p.mood=?'; a.push(mood); }  
-  const o = { price_asc: 'p.price ASC', price_desc: 'p.price DESC', newest: 'p.id DESC' }[sort] || 'p.id ASC';  
-  const [rows] = await db.query(sql + ` ORDER BY (p.store_id=1) DESC, ${o}`, a);  
+  if (category) { sql += ' AND c.name=?'; a.push(category); }  
+  if (min) { sql += ' AND p.price>=?'; a.push(+min); }  
+  if (max) { sql += ' AND p.price<=?'; a.push(+max); }  
+  if (rating) { sql += ' AND p.rating>=?'; a.push(+rating); }  
+  if (instock) sql += ' AND p.stock>0';  
+  if (sale) sql += ' AND p.old_price>p.price';  
+  const order = { price_asc: 'p.price ASC', price_desc: 'p.price DESC', newest: 'p.created_at DESC, p.id DESC', best: 'p.sold DESC' }[sort] || 'p.id ASC';  
+  const [rows] = await db.query(sql + ` ORDER BY (p.store_id=1) DESC, ${order}`, a);  
   res.json(rows);
+}));
+
+app.get('/api/products/:id', h(async (req, res) => {  
+  const [[p]] = await db.query(PSEL + " WHERE p.id=? AND p.status='active'", [req.params.id]);  
+  p ? res.json(p) : res.status(404).json({ error: 'Product not found' });  
 }));
 
 // Register endpoint

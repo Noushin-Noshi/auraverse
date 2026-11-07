@@ -337,3 +337,64 @@ footer {
   padding: 20px;
   color: #7a6570;
 }
+
+/* --- STEP 8 ADDITIONAL STYLES --- */
+.link {
+  cursor: pointer;
+}
+
+.img {
+  cursor: pointer;
+}
+
+.heart.on {
+  color: #e03131;
+}
+
+.filters {
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.filters input[type=number] {
+  width: 110px;
+}
+
+.detail {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin-top: 20px;
+}
+
+.detail img {
+  width: 100%;
+  border-radius: 16px;
+}
+
+.old {
+  color: #999;
+  font-weight: 400;
+  font-size: 16px;
+  margin-left: 6px;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 24px;
+  background: #2b1a24;
+  color: #fff;
+  padding: 10px 18px;
+  border-radius: 999px;
+  z-index: 9;
+}
+
+@media(max-width: 700px) {
+  .detail {
+    grid-template-columns: 1fr;
+  }
+}
