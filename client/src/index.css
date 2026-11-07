@@ -398,3 +398,11 @@ footer {
     grid-template-columns: 1fr;
   }
 }
+nav{flex-wrap:wrap}
+nav b{margin-right:12px;cursor:pointer}
+.sp{flex:1}
+.navsearch{background:#fbe9ee;border:0;min-width:200px}
+.cnt{background:var(--plum);color:#fff;border-radius:999px;padding:0 6px;font-size:11px;margin-left:4px;font-style:normal}
+.sec{display:flex;justify-content:space-between;align-items:baseline;margin-top:28px}
+.sec a{color:var(--plum);font-size:14px}
+.helpbar{display:flex;justify-content:space-between;align-items:center;background:#fde0d2;border-radius:16px;padding:18px 24px;margin-top:32px}

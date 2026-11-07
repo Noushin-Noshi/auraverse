@@ -35,5 +35,5 @@ export default function Listing({ ctx, init }) {
         </div>      
       </div>      
       <div className="grid">{list.map(p => <ProductCard key={p.id} p={p} {...cardProps(ctx, p)} />)}</div>      
-      {!list.length && <p>Kono product pawa jayni. Filter komiye dekhun.</p>}    </main>  );
+      {!list.length && <p>No products found. Try adjusting your filters.</p>}    </main>  );
 }

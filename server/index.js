@@ -63,7 +63,7 @@ app.put('/api/admin/settings', auth('admin'), h(async (req, res) => {
   res.json({ whatsapp: w });
 }));
 
-// --- PRODUCTS ENDPOINTS (STEP 8 UPDATED) ---
+// --- PRODUCTS ENDPOINTS ---
 
 const BADGE = `CASE WHEN p.old_price IS NOT NULL AND p.old_price>p.price THEN 'Sale' WHEN p.created_at>NOW()-INTERVAL 14 DAY THEN 'New' WHEN p.sold>=200 THEN 'Best seller' WHEN p.sold>=150 THEN 'Trending' ELSE '' END`;
 const PSEL = `SELECT p.*, s.name store, c.name category, ${BADGE} AS badge FROM products p JOIN stores s ON s.id=p.store_id LEFT JOIN categories c ON c.id=p.category_id`;
@@ -88,6 +88,25 @@ app.get('/api/products', h(async (req, res) => {
 app.get('/api/products/:id', h(async (req, res) => {  
   const [[p]] = await db.query(PSEL + " WHERE p.id=? AND p.status='active'", [req.params.id]);  
   p ? res.json(p) : res.status(404).json({ error: 'Product not found' });  
+}));
+
+// --- WISHLIST ENDPOINTS (STEP 9) ---
+
+app.get('/api/wishlist', auth(), h(async (req, res) => {
+  const [r] = await db.query(PSEL + " JOIN wishlist w ON w.product_id=p.id WHERE w.user_id=? AND p.status='active' ORDER BY p.id DESC", [req.user.id]);
+  res.json(r);
+}));
+
+app.post('/api/wishlist', auth(), h(async (req, res) => {
+  const [[p]] = await db.query('SELECT price FROM products WHERE id=?', [req.body.product_id]);
+  if (!p) return res.status(404).json({ error: 'Product not found' });
+  await db.query('INSERT IGNORE INTO wishlist VALUES(?,?,?)', [req.user.id, req.body.product_id, p.price]);
+  res.json({ ok: 1 });
+}));
+
+app.delete('/api/wishlist/:pid', auth(), h(async (req, res) => {
+  await db.query('DELETE FROM wishlist WHERE user_id=? AND product_id=?', [req.user.id, req.params.pid]);
+  res.json({ ok: 1 });
 }));
 
 // Register endpoint
