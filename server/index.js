@@ -258,10 +258,16 @@ app.post('/api/orders', auth(), h(async (req, res) => {
 const STAGES = ['Placed', 'Confirmed', 'Packed', 'Courier', 'In Transit', 'Out for Delivery', 'Delivered'];
 const SUB = `SELECT so.*, o.address, o.created_at, s.name store FROM sub_orders so JOIN orders o ON o.id=so.order_id JOIN stores s ON s.id=so.store_id`;
 
+// STEP 15: orders now also carry review info, the 7-day return window and the return status
 const details = async subs => {
   for (const s of subs) {
-    [s.items] = await db.query('SELECT i.qty,i.price,p.name FROM order_items i JOIN products p ON p.id=i.product_id WHERE i.sub_order_id=?', [s.id]);
+    [s.items] = await db.query('SELECT i.id,i.qty,i.price,p.id product_id,p.name,EXISTS(SELECT 1 FROM reviews r WHERE r.order_item_id=i.id) reviewed FROM order_items i JOIN products p ON p.id=i.product_id WHERE i.sub_order_id=?', [s.id]);
     [s.events] = await db.query('SELECT stage,created_at FROM tracking WHERE sub_order_id=? ORDER BY stage', [s.id]);
+    const d = s.events.find(e => e.stage === 7);
+    s.days_left = d ? Math.max(0, 7 - Math.floor((Date.now() - new Date(d.created_at)) / 864e5)) : 0;
+    const [[rr]] = await db.query('SELECT id,status,reason,refund_type FROM return_requests WHERE sub_order_id=?', [s.id]);
+    s.return = rr || null;
+    if (rr) { const [e] = await db.query('SELECT status,created_at FROM return_events WHERE return_id=? ORDER BY id', [rr.id]); s.return.events = e; }
     s.stage_name = STAGES[s.status - 1];
   }
   return subs;
@@ -294,6 +300,7 @@ app.get('/api/track/:token', h(async (req, res) => {
   if (!s.length) return res.status(404).json({ error: 'Order not found' });
   const [d] = await details(s);
   delete d.address;
+  delete d.return; // STEP 15: the public link must not show return details
   res.json(d);
 }));
 
@@ -664,6 +671,130 @@ app.post('/api/admin/broadcast', auth('admin'), h(async (req, res) => {
   const seg = { buyers: ' AND EXISTS(SELECT 1 FROM orders o WHERE o.user_id=u.id)', wishlist: ' AND EXISTS(SELECT 1 FROM wishlist w WHERE w.user_id=u.id)' }[segment] || '';
   const [r] = await db.query(`INSERT INTO notifications(user_id,type,message) SELECT u.id,'sale',? FROM users u LEFT JOIN notification_prefs np ON np.user_id=u.id AND np.type='sale' WHERE u.role='customer' AND COALESCE(np.enabled,1)=1${seg}`, [message]);
   res.json({ sent: r.affectedRows });
+}));
+
+// ================= STEP 15: REVIEWS, RETURNS, SUPPORT TICKETS =================
+
+// ---------- reviews (delivered items only; ratings feed product and store scores) ----------
+const refreshRatings = async (pid, sid) => {
+  await db.query('UPDATE products SET rating=COALESCE((SELECT ROUND(AVG(quality),1) FROM reviews WHERE product_id=? AND hidden=0),0) WHERE id=?', [pid, pid]);
+  await db.query('UPDATE stores SET rating=COALESCE((SELECT ROUND(AVG(store_rating),1) FROM reviews WHERE store_id=? AND hidden=0),0) WHERE id=?', [sid, sid]);
+};
+
+app.post('/api/reviews', auth(), h(async (req, res) => {
+  const { order_item_id, quality, delivery, store_rating, comment, photos = [] } = req.body;
+  const [[it]] = await db.query('SELECT i.id,i.product_id,so.status,so.store_id,so.cancelled,o.user_id FROM order_items i JOIN sub_orders so ON so.id=i.sub_order_id JOIN orders o ON o.id=so.order_id WHERE i.id=?', [order_item_id]);
+  if (!it || it.user_id !== req.user.id) return res.status(404).json({ error: 'Order item not found' });
+  if (it.status < 7 || it.cancelled) return res.status(400).json({ error: 'You can review only delivered items' });
+  if (![quality, delivery, store_rating].every(x => x >= 1 && x <= 5)) return res.status(400).json({ error: 'Please rate all three (1-5 stars)' });
+  if (photos.length > 5) return res.status(400).json({ error: 'Up to 5 photos' });
+  const [[ex]] = await db.query('SELECT id FROM reviews WHERE order_item_id=?', [order_item_id]);
+  if (ex) return res.status(400).json({ error: 'You already reviewed this item' });
+  await db.query('INSERT INTO reviews(user_id,product_id,store_id,order_item_id,quality,delivery,store_rating,comment,photos) VALUES(?,?,?,?,?,?,?,?,?)', [req.user.id, it.product_id, it.store_id, order_item_id, quality, delivery, store_rating, comment || null, JSON.stringify(photos)]);
+  await refreshRatings(it.product_id, it.store_id);
+  res.json({ ok: 1 });
+}));
+
+app.get('/api/products/:id/reviews', h(async (req, res) => {
+  const [r] = await db.query('SELECT r.id,r.quality,r.delivery,r.store_rating,r.comment,r.photos,r.created_at,u.name user FROM reviews r JOIN users u ON u.id=r.user_id WHERE r.product_id=? AND r.hidden=0 ORDER BY r.id DESC', [req.params.id]);
+  r.forEach(x => { x.photos = JSON.parse(x.photos || '[]'); });
+  res.json(r);
+}));
+
+app.get('/api/admin/reviews', auth('admin'), h(async (req, res) => {
+  const [r] = await db.query('SELECT r.id,r.quality,r.comment,r.hidden,r.product_id,r.store_id,u.name user,p.name product FROM reviews r JOIN users u ON u.id=r.user_id JOIN products p ON p.id=r.product_id ORDER BY r.id DESC LIMIT 100');
+  res.json(r);
+}));
+
+app.patch('/api/admin/reviews/:id/hide', auth('admin'), h(async (req, res) => {
+  const [[r]] = await db.query('SELECT product_id,store_id FROM reviews WHERE id=?', [req.params.id]);
+  if (!r) return res.status(404).json({ error: 'Not found' });
+  await db.query('UPDATE reviews SET hidden=? WHERE id=?', [req.body.hidden ? 1 : 0, req.params.id]);
+  await refreshRatings(r.product_id, r.store_id);
+  res.json({ ok: 1 });
+}));
+
+// ---------- returns: 7 days after delivery, approval flow, every change logged + notified ----------
+const REASONS = ['Wrong product', 'Damaged', 'Size issue', 'Other'];
+const RET_FLOW = { Requested: ['Approved', 'Rejected'], Approved: ['Refunded', 'Exchanged'] };
+
+app.post('/api/returns', auth(), h(async (req, res) => {
+  const { sub_order_id, reason, refund_type } = req.body;
+  if (!REASONS.includes(reason) || !['refund', 'exchange'].includes(refund_type)) return res.status(400).json({ error: 'Choose a reason and refund/exchange' });
+  const [[s]] = await db.query('SELECT so.*,o.user_id FROM sub_orders so JOIN orders o ON o.id=so.order_id WHERE so.id=?', [sub_order_id]);
+  if (!s || s.user_id !== req.user.id) return res.status(404).json({ error: 'Order not found' });
+  if (s.status < 7 || s.cancelled) return res.status(400).json({ error: 'Return opens after delivery' });
+  const [[d]] = await db.query('SELECT created_at FROM tracking WHERE sub_order_id=? AND stage=7', [s.id]);
+  if (!d || Date.now() - new Date(d.created_at) > 7 * 864e5) return res.status(400).json({ error: 'The 7-day return window has closed' });
+  const [[ex]] = await db.query('SELECT id FROM return_requests WHERE sub_order_id=?', [s.id]);
+  if (ex) return res.status(400).json({ error: 'A return request already exists for this order' });
+  const [r] = await db.query('INSERT INTO return_requests(sub_order_id,user_id,reason,refund_type) VALUES(?,?,?,?)', [s.id, req.user.id, reason, refund_type]);
+  await db.query('INSERT INTO return_events(return_id,status) VALUES(?,?)', [r.insertId, 'Requested']);
+  res.json({ ok: 1 });
+}));
+
+app.get('/api/admin/returns', auth('admin', 'seller'), h(async (req, res) => {
+  const a = []; let w = '';
+  if (req.user.role === 'seller') { w = ' WHERE st.owner_id=?'; a.push(req.user.id); }
+  const [r] = await db.query(`SELECT rr.*,so.order_id,u.name customer,st.name store FROM return_requests rr JOIN sub_orders so ON so.id=rr.sub_order_id JOIN stores st ON st.id=so.store_id JOIN users u ON u.id=rr.user_id${w} ORDER BY rr.id DESC`, a);
+  res.json(r);
+}));
+
+app.patch('/api/returns/:id/status', auth('admin', 'seller'), h(async (req, res) => {
+  const [[r]] = await db.query('SELECT rr.*,so.order_id,st.owner_id FROM return_requests rr JOIN sub_orders so ON so.id=rr.sub_order_id JOIN stores st ON st.id=so.store_id WHERE rr.id=?', [req.params.id]);
+  if (!r) return res.status(404).json({ error: 'Not found' });
+  if (req.user.role === 'seller' && r.owner_id !== req.user.id) return res.status(403).json({ error: 'Not your store' });
+  const next = req.body.status;
+  if (!(RET_FLOW[r.status] || []).includes(next)) return res.status(400).json({ error: 'Invalid status change' });
+  if ((next === 'Refunded' && r.refund_type !== 'refund') || (next === 'Exchanged' && r.refund_type !== 'exchange')) return res.status(400).json({ error: 'Does not match the refund type' });
+  if (next === 'Refunded') {
+    const [items] = await db.query('SELECT product_id,qty FROM order_items WHERE sub_order_id=?', [r.sub_order_id]);
+    for (const i of items) await db.query('UPDATE products SET stock=stock+? WHERE id=?', [i.qty, i.product_id]);
+  }
+  await db.query('UPDATE return_requests SET status=? WHERE id=?', [next, r.id]);
+  await db.query('INSERT INTO return_events(return_id,status) VALUES(?,?)', [r.id, next]);
+  await notify(r.user_id, 'order', `Return for order #${r.order_id}-${r.sub_order_id}: ${next}`, 'orders');
+  res.json({ ok: 1 });
+}));
+
+// ---------- support tickets ----------
+const withReplies = async rows => {
+  for (const t of rows) [t.replies] = await db.query('SELECT message,staff,created_at FROM ticket_replies WHERE ticket_id=? ORDER BY id', [t.id]);
+  return rows;
+};
+
+app.post('/api/tickets', auth(), h(async (req, res) => {
+  const { sub_order_id, issue } = req.body;
+  if (!issue) return res.status(400).json({ error: 'Please describe the problem' });
+  if (sub_order_id) {
+    const [[s]] = await db.query('SELECT o.user_id FROM sub_orders so JOIN orders o ON o.id=so.order_id WHERE so.id=?', [sub_order_id]);
+    if (!s || s.user_id !== req.user.id) return res.status(404).json({ error: 'Order not found' });
+  }
+  await db.query('INSERT INTO tickets(user_id,sub_order_id,issue) VALUES(?,?,?)', [req.user.id, sub_order_id || null, issue]);
+  res.json({ ok: 1 });
+}));
+
+app.get('/api/tickets', auth(), h(async (req, res) => {
+  const staff = req.user.role === 'admin';
+  const [rows] = await db.query(`SELECT t.*,u.name customer FROM tickets t JOIN users u ON u.id=t.user_id${staff ? '' : ' WHERE t.user_id=?'} ORDER BY t.id DESC`, staff ? [] : [req.user.id]);
+  res.json(await withReplies(rows));
+}));
+
+app.post('/api/tickets/:id/reply', auth(), h(async (req, res) => {
+  const [[t]] = await db.query('SELECT * FROM tickets WHERE id=?', [req.params.id]);
+  const staff = req.user.role === 'admin';
+  if (!t || (!staff && t.user_id !== req.user.id)) return res.status(404).json({ error: 'Ticket not found' });
+  if (!req.body.message) return res.status(400).json({ error: 'Write a message' });
+  if (!staff && t.status === 'Resolved' && Date.now() - new Date(t.resolved_at) > 7 * 864e5) return res.status(400).json({ error: 'This ticket was closed more than 7 days ago. Please open a new ticket.' });
+  await db.query('INSERT INTO ticket_replies(ticket_id,user_id,staff,message) VALUES(?,?,?,?)', [t.id, req.user.id, staff ? 1 : 0, req.body.message]);
+  if (staff) {
+    const st = ['Open', 'Processing', 'Resolved'].includes(req.body.status) ? req.body.status : 'Processing';
+    await db.query("UPDATE tickets SET status=?,resolved_at=IF(?='Resolved',NOW(),NULL) WHERE id=?", [st, st, t.id]);
+    await notify(t.user_id, 'order', `Ticket #${t.id}: ${st}`, 'help');
+  } else if (t.status === 'Resolved') {
+    await db.query("UPDATE tickets SET status='Open',resolved_at=NULL WHERE id=?", [t.id]);
+  }
+  res.json({ ok: 1 });
 }));
 
 // ---------- default admin (admin@auraverse.com / admin123) ----------

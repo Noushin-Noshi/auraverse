@@ -19,7 +19,7 @@ export function Offers({ base }) {
         <label>Starts<input type="datetime-local" onChange={s('starts_at')} /></label>
         <label>Ends<input type="datetime-local" onChange={s('ends_at')} /></label>
         <button onClick={add}>Save offer</button><p>{msg}</p>
-        <small>Offer live thakar shomoy oi product-er dam edit korben na.</small>
+        <small>do not edit the product's price while the offer is active.</small>
       </div>
       <div className="scroll">
         <table>

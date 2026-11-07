@@ -20,7 +20,7 @@ export default function Notifications({ ctx }) {
     <main className="narrow">
       <div className="sec"><h2 style={{ margin: 0 }}>Notifications</h2><a href="#" onClick={e => { e.preventDefault(); readAll(); }}>Mark all as read</a></div>
       <p>{unread} unread</p>
-      {!items.length && <p>Kono notification nai.</p>}
+      {!items.length && <p>No Notifications.</p>}
       {items.map(n => (
         <div key={n.id} className={'card nitem' + (n.is_read ? '' : ' unread')} onClick={() => open(n)}>
           {ICON[n.type]} {n.message}<br /><small>{new Date(n.created_at).toLocaleString('en-GB')}</small>

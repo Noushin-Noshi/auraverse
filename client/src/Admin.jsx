@@ -5,7 +5,8 @@ import Orders from './Orders.jsx';
 import Dashboard from './Dashboard.jsx';
 import { Offers, Categories } from './Catalog.jsx';
 import Places from './Places.jsx';
-import { Broadcast } from './Notifications.jsx'; // STEP 14 (edit 1)
+import { Broadcast } from './Notifications.jsx';
+import { AdminTickets, AdminReviews, AdminReturns } from './Support.jsx';
 
 const MOODS = ['Cute', 'Elegant', 'Minimal', 'Modest', 'Party', 'Casual'];
 const EMPTY = { name: '', category_id: 1, mood: 'Cute', price: '', old_price: '', stock: '', description: '', image: '' };
@@ -183,7 +184,10 @@ export default function Admin({ wa, onWa }) {
           ['stores', 'Stores'],
           ['places', 'Places'],
           ['coupons', 'Coupons'],
-          ['notify', 'Notify'], // STEP 14 (edit 2)
+          ['notify', 'Notify'],
+          ['reviews', 'Reviews'],
+          ['returns', 'Returns'],
+          ['tickets', 'Tickets'],
           ['settings', 'Settings']
         ].map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
@@ -198,7 +202,10 @@ export default function Admin({ wa, onWa }) {
         {tab === 'stores' && <StoresAdmin />}
         {tab === 'places' && <Places />}
         {tab === 'coupons' && <Coupons />}
-        {tab === 'notify' && <Broadcast />} {/* STEP 14 (edit 3) */}
+        {tab === 'notify' && <Broadcast />}
+        {tab === 'reviews' && <AdminReviews />}
+        {tab === 'returns' && <AdminReturns />}
+        {tab === 'tickets' && <AdminTickets />}
         {tab === 'settings' && <Settings wa={wa} onWa={onWa} />}
       </section>
     </div>

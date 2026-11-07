@@ -436,3 +436,5 @@ main.wide{max-width:1300px}
 .nitem{cursor:pointer;margin-bottom:8px;border-left:4px solid transparent}
 .nitem.unread{border-left-color:var(--plum);background:#fbeef4}
 .form label span{display:flex;gap:6px;align-items:center}
+.reply{background:#f4f4f4;border-radius:10px;padding:6px 10px;margin:4px 0;font-size:14px}
+.reply.staff{background:#fbeef4}

@@ -3,6 +3,7 @@ import { api } from './api.js';
 import Orders from './Orders.jsx';
 import { Products } from './Admin.jsx';
 import { Offers } from './Catalog.jsx';
+import { AdminReturns } from './Support.jsx';
 
 export default function Seller() {
   const [tab, setTab] = useState('summary'), [sum, setSum] = useState(null), [err, setErr] = useState('');
@@ -12,7 +13,13 @@ export default function Seller() {
     <div className="admin">
       <aside>
         <b>{sum ? sum.store.name : '…'}</b>
-        {[['summary', 'Summary'], ['orders', 'Orders'], ['products', 'Products'], ['offers', 'Offers']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
+        {[
+          ['summary', 'Summary'], 
+          ['orders', 'Orders'], 
+          ['products', 'Products'], 
+          ['offers', 'Offers'],
+          ['returns', 'Returns']
+        ].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </aside>
       <section>
         {tab === 'summary' && sum && (
@@ -26,6 +33,7 @@ export default function Seller() {
         {tab === 'orders' && <Orders admin />}
         {tab === 'products' && <Products base="/seller/products" />}
         {tab === 'offers' && <Offers base="/seller/products" />}
+        {tab === 'returns' && <AdminReturns />}
       </section>
     </div>
   );

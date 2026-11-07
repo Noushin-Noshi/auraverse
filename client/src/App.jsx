@@ -15,14 +15,15 @@ import SellerApply from './SellerApply.jsx';
 import StoreList, { Store } from './Stores.jsx';
 import NearMe from './NearMe.jsx';
 import Mall from './Mall.jsx';
-import Notifications from './Notifications.jsx'; // STEP 14 (edit 1)
+import Notifications from './Notifications.jsx';
+import Help from './Help.jsx';
 
 export default function App() {
   const [user, setUser] = useState(() => JSON.parse(localStorage.user || 'null'));
   const [view, setView] = useState(() => location.hash.startsWith('#track/') ? { page: 'track', arg: location.hash.slice(7) } : { page: 'home', arg: null });
   const [wa, setWa] = useState(''), [toast, setToast] = useState(''), [nq, setNq] = useState('');
   const [wishIds, setWishIds] = useState(new Set()), [cartCount, setCartCount] = useState(0);
-  const [unread, setUnread] = useState(0); // STEP 14 (edit 2)
+  const [unread, setUnread] = useState(0);
 
   const go = (page, arg = null) => { setView({ page, arg }); window.scrollTo(0, 0); };
   const flash = m => { setToast(m); setTimeout(() => setToast(''), 2200); };
@@ -45,7 +46,6 @@ export default function App() {
     }).catch(() => {});
   }, []);
 
-  // STEP 14 (edit 3): check unread notifications now and every 30 seconds
   useEffect(() => {
     if (!user) { setUnread(0); return; }
     const f = () => api('/notifications').then(d => setUnread(d.unread)).catch(() => {});
@@ -72,7 +72,7 @@ export default function App() {
   const logout = () => { localStorage.clear(); setUser(null); go('home'); };
   const needLogin = p => user ? go(p) : go('auth');
   const isAdmin = user?.role === 'admin';
-  const ctx = { user, setUser, go, add, toggleWish, wishIds, wa, flash, refresh, logout, setUnread }; // STEP 14 (edit 4)
+  const ctx = { user, setUser, go, add, toggleWish, wishIds, wa, flash, refresh, logout, setUnread };
   const { page, arg } = view;
 
   return (
@@ -86,7 +86,7 @@ export default function App() {
         <span className="sp" />
         <button onClick={() => needLogin('wishlist')}>Wishlist{wishIds.size > 0 && <i className="cnt">{wishIds.size}</i>}</button>
         <button onClick={() => needLogin('cart')}>Cart{cartCount > 0 && <i className="cnt">{cartCount}</i>}</button>
-        {user && <button onClick={() => go('notifications')}>🔔{unread > 0 && <i className="cnt">{unread}</i>}</button>} {/* STEP 14 (edit 5) */}
+        {user && <button onClick={() => go('notifications')}>🔔{unread > 0 && <i className="cnt">{unread}</i>}</button>}
         {isAdmin && <button onClick={() => go('admin')}>Admin</button>}
         {user?.role === 'seller' && <button onClick={() => go('seller')}>Seller</button>}
         {user ? <button onClick={() => go('profile')}>Profile</button> : <button onClick={() => go('auth')}>Login</button>}
@@ -108,7 +108,8 @@ export default function App() {
       {page === 'seller' && user?.role === 'seller' && <Seller />}
       {page === 'near' && <NearMe ctx={ctx} />}
       {page === 'mall' && <Mall id={arg} ctx={ctx} />}
-      {page === 'notifications' && user && <Notifications ctx={ctx} />} {/* STEP 14 (edit 6) */}
+      {page === 'notifications' && user && <Notifications ctx={ctx} />}
+      {page === 'help' && user && <Help ctx={ctx} />}
 
       {toast && <div className="toast">{toast}</div>}
       {wa && <a className="wa" target="_blank" rel="noreferrer" href={`https://wa.me/${wa}?text=${encodeURIComponent('Hi! I have a question about AuraVerse.')}`}>💬 WhatsApp</a>}
