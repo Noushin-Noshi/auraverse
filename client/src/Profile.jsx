@@ -1,3 +1,5 @@
+import Addresses from './Addresses.jsx';
+
 export default function Profile({ ctx }) {
   return (
     <main>
@@ -8,6 +10,8 @@ export default function Profile({ ctx }) {
         <button onClick={() => ctx.go('wishlist')}>Wishlist</button>
         <button className="ghost" onClick={ctx.logout}>Logout</button>
       </div>
+      <h3>Saved addresses</h3>
+      <Addresses />
     </main>
   );
 }

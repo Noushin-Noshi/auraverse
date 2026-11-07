@@ -1,60 +1,34 @@
 import { useState, useEffect } from 'react';
 import { api } from './api.js';
-
-const STAGES = ['Placed', 'Confirmed', 'Packed', 'Courier', 'In Transit', 'Out for Delivery', 'Delivered'];
+import Timeline, { STAGES } from './Timeline.jsx';
 
 export default function Orders({ admin }) {
-  const [list, setList] = useState([]), [msg, setMsg] = useState('');
-
-  // Added '/api' prefix to match backend routes
-  const load = () => api(admin ? '/api/admin/orders' : '/api/orders').then(setList).catch(e => setMsg(e.message));
+  const [list, setList] = useState([]), [err, setErr] = useState('');
+  const load = () => api(admin ? '/admin/orders' : '/orders').then(setList);
   useEffect(() => { load(); }, [admin]);
-
-  const advance = async id => {
+  const advance = id => api(`/suborders/${id}/advance`, 'PATCH').then(load).catch(e => setErr(e.message));
+  const share = async id => {
     try {
-      // Added '/api' prefix here as well
-      await api(`/api/suborders/${id}/advance`, 'PATCH');
-      load();
-    } catch (e) {
-      setMsg(e.message);
-    }
+      const { token } = await api(`/orders/${id}/track-link`);
+      const url = `${location.origin}/#track/${token}`;
+      try { await navigator.clipboard.writeText(url); alert('Tracking link copied:\n' + url); } catch { prompt('Copy this link:', url); }
+    } catch (e) { setErr(e.message); }
   };
-
   return (
     <main>
-      <h2>{admin ? 'Manage Orders' : 'My Orders'}</h2>
-      <p className="err">{msg}</p>
-      {list.length === 0 && <p>No orders yet.</p>}
+      <h2>{admin ? 'Manage orders' : 'My orders'}</h2>
+      <p className="err">{err}</p>
+      {!list.length && <p>No orders yet.</p>}
       {list.map(o => (
-        <div className="card" key={o.id} style={{ marginBottom: '16px', padding: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-            <b>Order #{o.id} ({o.store})</b>
-            <small>{new Date(o.created_at).toLocaleString()}</small>
-          </div>
-          <p style={{ margin: '4px 0' }}><b>Address:</b> {o.address}</p>
-          <div style={{ margin: '8px 0' }}>
-            {o.items?.map((i, idx) => (
-              <div key={idx} style={{ fontSize: '14px', color: '#555' }}>
-                • {i.name} (x{i.qty}) - BDT {i.price * i.qty}
-              </div>
-            ))}
-          </div>
-
-          <div className="steps">
-            {STAGES.map((s, idx) => (
-              <span key={s} className={o.status > idx ? 'done' : ''}>
-                {s}
-              </span>
-            ))}
-          </div>
-
-          {admin && o.status < 7 && (
-            <div className="row" style={{ marginTop: '10px' }}>
-              <button onClick={() => advance(o.id)}>
-                Move to: {STAGES[o.status]}
-              </button>
-            </div>
-          )}
+        <div className="card" key={o.id} style={{ marginBottom: 12 }}>
+          <b>Order #{o.order_id}-{o.id}</b> · {o.store} · {o.stage_name}
+          {admin
+            ? <div className="steps">{STAGES.map((n, i) => <span key={n} className={i < o.status ? 'done' : ''}>{n}</span>)}</div>
+            : <Timeline s={o} />}
+          {o.items.map((i, k) => <div key={k}>{i.name} × {i.qty} — BDT {i.price}</div>)}
+          {admin && <small>{o.address}</small>}
+          {admin && o.status < 7 && <div><button onClick={() => advance(o.id)}>Move to: {STAGES[o.status]}</button></div>}
+          {!admin && <div style={{ marginTop: 8 }}><button className="ghost" onClick={() => share(o.id)}>Share tracking link</button></div>}
         </div>
       ))}
     </main>

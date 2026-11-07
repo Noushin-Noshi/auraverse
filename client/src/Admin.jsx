@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { api } from './api.js';
 import { uploadImage } from './upload.js';
 import Orders from './Orders.jsx';
+import Dashboard from './Dashboard.jsx';
+import { Offers, Categories } from './Catalog.jsx';
 
 const MOODS = ['Cute', 'Elegant', 'Minimal', 'Modest', 'Party', 'Casual'];
 const EMPTY = { name: '', category_id: 1, mood: 'Cute', price: '', old_price: '', stock: '', description: '', image: '' };
@@ -31,11 +33,11 @@ function ProductForm({ initial, cats, onDone, onCancel }) {
       <label>Category<select value={f.category_id} onChange={s('category_id')}>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       <label>Mood<select value={f.mood} onChange={s('mood')}>{MOODS.map(m => <option key={m}>{m}</option>)}</select></label>
       <label>Price (BDT)<input type="number" value={f.price} onChange={s('price')} /></label>
-      <label>Old price (discount thakle)<input type="number" value={f.old_price} onChange={s('old_price')} /></label>
+      <label>Old price (if on discount)<input type="number" value={f.old_price} onChange={s('old_price')} /></label>
       <label>Stock<input type="number" value={f.stock} onChange={s('stock')} /></label>
       <label>Description<textarea value={f.description} onChange={s('description')} /></label>
       <label>Photo upload<input type="file" accept="image/*" onChange={pick} /></label>
-      <label>Ba image link<input value={f.image} onChange={s('image')} placeholder="https://..." /></label>
+      <label>Or image link<input value={f.image} onChange={s('image')} placeholder="https://..." /></label>
       {f.image && <img src={f.image} width="120" style={{ borderRadius: 10 }} />}
       <p>{msg}</p>
       <div className="row"><button onClick={save}>Save</button><button className="ghost" onClick={onCancel}>Cancel</button></div>
@@ -51,7 +53,7 @@ function Products() {
   const del = async p => {
     if (!confirm(`Delete "${p.name}"?`)) return;
     const r = await api('/admin/products/' + p.id, 'DELETE');
-    setMsg(r.archived ? 'Ei product-er purono order ache, tai delete na hoye archive (hide) hoyeche.' : 'Deleted ✓');
+    setMsg(r.archived ? 'This product has past orders, so it was archived instead of deleted.' : 'Deleted ✓');
     load();
   };
   if (form) return <ProductForm initial={form} cats={cats} onCancel={() => setForm(null)} onDone={() => { setForm(null); load(); }} />;
@@ -86,6 +88,42 @@ function Products() {
   );
 }
 
+function Coupons() {
+  const [list, setList] = useState([]), [f, setF] = useState({ kind: 'flat' }), [msg, setMsg] = useState('');
+  const load = () => api('/admin/coupons').then(setList);
+  useEffect(() => { load(); }, []);
+  const s = k => e => setF({ ...f, [k]: e.target.value });
+  const add = async () => { 
+    try { await api('/admin/coupons', 'POST', f); setMsg('Added ✓'); load(); } 
+    catch (e) { setMsg(e.message); } 
+  };
+  return (
+    <>
+      <div className="card form">
+        <h3>New coupon</h3>
+        <label>Code<input onChange={s('code')} placeholder="AURA10" /></label>
+        <label>Type<select onChange={s('kind')}><option value="flat">Flat (BDT)</option><option value="percent">Percent (%)</option></select></label>
+        <label>Value<input type="number" onChange={s('value')} /></label>
+        <label>Expiry date<input type="date" onChange={s('expires')} /></label>
+        <label>Usage limit (0 = unlimited)<input type="number" onChange={s('usage_limit')} /></label>
+        <button onClick={add}>Add coupon</button><p>{msg}</p>
+      </div>
+      <table style={{ marginTop: 16 }}>
+        <thead><tr><th>Code</th><th>Discount</th><th>Expires</th><th>Used</th><th>Action</th></tr></thead>
+        <tbody>
+          {list.map(c => (
+            <tr key={c.id}>
+              <td>{c.code}</td><td>{c.kind === 'percent' ? c.value + '%' : 'BDT ' + c.value}</td>
+              <td>{c.expires || '—'}</td><td>{c.used}/{c.usage_limit || '∞'}</td>
+              <td><button className="ghost" onClick={() => api('/admin/coupons/' + c.id, 'DELETE').then(load)}>Delete</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
 function Settings({ wa, onWa }) {
   const [n, setN] = useState(wa), [msg, setMsg] = useState('');
   useEffect(() => setN(wa), [wa]);
@@ -96,7 +134,7 @@ function Settings({ wa, onWa }) {
   return (
     <div className="card form">
       <h3>WhatsApp number</h3>
-      <p>Country code shoho likhun, + ba 0 chhara. Jemon: 8801XXXXXXXXX</p>
+      <p>Enter with country code, without + or leading zeros. Example: 8801XXXXXXXXX</p>
       <div className="row"><input value={n} onChange={e => setN(e.target.value)} placeholder="8801XXXXXXXXX" /><button onClick={save}>Save</button></div>
       <p>{msg}</p>
     </div>
@@ -104,18 +142,30 @@ function Settings({ wa, onWa }) {
 }
 
 export default function Admin({ wa, onWa }) {
-  const [tab, setTab] = useState('products');
+  const [tab, setTab] = useState('dashboard');
   return (
     <div className="admin">
       <aside>
         <b>AuraVerse</b>
-        {[['products', 'Products'], ['orders', 'Orders'], ['settings', 'Settings']].map(([k, l]) => (
+        {[
+          ['dashboard', 'Dashboard'],
+          ['products', 'Products'],
+          ['categories', 'Categories'],
+          ['offers', 'Offers'],
+          ['orders', 'Orders'],
+          ['coupons', 'Coupons'],
+          ['settings', 'Settings']
+        ].map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
         ))}
       </aside>
       <section>
+        {tab === 'dashboard' && <Dashboard go={setTab} />}
         {tab === 'products' && <Products />}
+        {tab === 'categories' && <Categories />}
+        {tab === 'offers' && <Offers base="/admin/products" />}
         {tab === 'orders' && <Orders admin />}
+        {tab === 'coupons' && <Coupons />}
         {tab === 'settings' && <Settings wa={wa} onWa={onWa} />}
       </section>
     </div>

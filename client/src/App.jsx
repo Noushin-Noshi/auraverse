@@ -9,10 +9,11 @@ import Cart from './Cart.jsx';
 import Orders from './Orders.jsx';
 import Profile from './Profile.jsx';
 import Admin from './Admin.jsx';
+import Track from './Track.jsx';
 
 export default function App() {
   const [user, setUser] = useState(() => JSON.parse(localStorage.user || 'null'));
-  const [view, setView] = useState({ page: 'home', arg: null });
+  const [view, setView] = useState(() => location.hash.startsWith('#track/') ? { page: 'track', arg: location.hash.slice(7) } : { page: 'home', arg: null });
   const [wa, setWa] = useState(''), [toast, setToast] = useState(''), [nq, setNq] = useState('');
   const [wishIds, setWishIds] = useState(new Set()), [cartCount, setCartCount] = useState(0);
   const go = (page, arg = null) => { setView({ page, arg }); window.scrollTo(0, 0); };
@@ -62,6 +63,7 @@ export default function App() {
       {page === 'orders' && user && <Orders />}
       {page === 'profile' && user && <Profile ctx={ctx} />}
       {page === 'admin' && isAdmin && <Admin wa={wa} onWa={setWa} />}
+      {page === 'track' && <Track token={arg} />}
       {toast && <div className="toast">{toast}</div>}
       {wa && <a className="wa" target="_blank" rel="noreferrer" href={`https://wa.me/${wa}?text=${encodeURIComponent('Hi! I have a question about AuraVerse.')}`}>💬 WhatsApp</a>}
       {wa && <footer>WhatsApp: +{wa}</footer>}
