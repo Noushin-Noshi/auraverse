@@ -6,7 +6,7 @@ export default function Orders({ admin }) {
   const [list, setList] = useState([]), [err, setErr] = useState('');
   const load = () => api(admin ? '/admin/orders' : '/orders').then(setList);
   useEffect(() => { load(); }, [admin]);
-  const advance = id => api(`/suborders/${id}/advance`, 'PATCH').then(load).catch(e => setErr(e.message));
+  const act = (id, what) => api(`/suborders/${id}/${what}`, what === 'reject' ? 'POST' : 'PATCH').then(load).catch(e => setErr(e.message));
   const share = async id => {
     try {
       const { token } = await api(`/orders/${id}/track-link`);
@@ -21,14 +21,15 @@ export default function Orders({ admin }) {
       {!list.length && <p>No orders yet.</p>}
       {list.map(o => (
         <div className="card" key={o.id} style={{ marginBottom: 12 }}>
-          <b>Order #{o.order_id}-{o.id}</b> · {o.store} · {o.stage_name}
-          {admin
+          <b>Order #{o.order_id}-{o.id}</b> · {o.store} · {o.cancelled ? 'Rejected by shop' : o.stage_name}
+          {!o.cancelled && (admin
             ? <div className="steps">{STAGES.map((n, i) => <span key={n} className={i < o.status ? 'done' : ''}>{n}</span>)}</div>
-            : <Timeline s={o} />}
+            : <Timeline s={o} />)}
           {o.items.map((i, k) => <div key={k}>{i.name} × {i.qty} — BDT {i.price}</div>)}
           {admin && <small>{o.address}</small>}
-          {admin && o.status < 7 && <div><button onClick={() => advance(o.id)}>Move to: {STAGES[o.status]}</button></div>}
-          {!admin && <div style={{ marginTop: 8 }}><button className="ghost" onClick={() => share(o.id)}>Share tracking link</button></div>}
+          {admin && !o.cancelled && o.status === 1 && <div className="row"><button onClick={() => act(o.id, 'advance')}>Accept</button><button className="ghost" onClick={() => act(o.id, 'reject')}>Reject</button></div>}
+          {admin && !o.cancelled && o.status > 1 && o.status < 7 && <div><button onClick={() => act(o.id, 'advance')}>Move to: {STAGES[o.status]}</button></div>}
+          {!admin && !o.cancelled && <div style={{ marginTop: 8 }}><button className="ghost" onClick={() => share(o.id)}>Share tracking link</button></div>}
         </div>
       ))}
     </main>

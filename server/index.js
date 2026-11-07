@@ -295,15 +295,6 @@ app.get('/api/admin/orders', auth('admin', 'seller'), h(async (req, res) => {
   }
 }));
 
-app.patch('/api/suborders/:id/advance', auth('admin', 'seller'), h(async (req, res) => {  
-  const [[s]] = await db.query('SELECT * FROM sub_orders WHERE id=?', [req.params.id]);  
-  if (!s) return res.status(404).json({ error: 'Not found' });  
-  if (s.status >= 7) return res.status(400).json({ error: 'Already delivered' });  
-  await db.query('UPDATE sub_orders SET status=status+1 WHERE id=?', [s.id]);  
-  await db.query('INSERT INTO tracking(sub_order_id,stage) VALUES(?,?)', [s.id, s.status + 1]);  
-  res.json({ status: s.status + 1 });
-}));
-
 app.get('/api/orders/:id/track-link', auth(), h(async (req, res) => {
   const [[s]] = await db.query('SELECT so.id FROM sub_orders so JOIN orders o ON o.id=so.order_id WHERE so.id=? AND o.user_id=?', [req.params.id, req.user.id]);
   if (!s) return res.status(404).json({ error: 'Order not found' });
@@ -395,7 +386,7 @@ app.get('/api/admin/stats', auth('admin'), h(async (req, res) => {
   const [daily] = await db.query(`SELECT DATE_FORMAT(created_at,'%Y-%m-%d') d, COUNT(*) n FROM orders WHERE created_at>=${since} GROUP BY d`);
   const J = `FROM order_items i JOIN sub_orders so ON so.id=i.sub_order_id JOIN orders o ON o.id=so.order_id JOIN products p ON p.id=i.product_id LEFT JOIN categories c ON c.id=p.category_id WHERE o.created_at>=${since} AND so.cancelled=0`;
   const [popular] = await db.query(`SELECT p.name, SUM(i.qty) qty ${J} GROUP BY p.id,p.name ORDER BY qty DESC LIMIT 5`);
-  const [cats] = await db.query(`SELECT COALESCE(c.name,'Other') name, SUM(i.qty) qty ${J} GROUP BY c.name ORDER BY cats.name DESC LIMIT 5`.replace('cats.name', 'c.name'));
+  const [cats] = await db.query(`SELECT COALESCE(c.name,'Other') name, SUM(i.qty) qty ${J} GROUP BY c.name ORDER BY c.name DESC LIMIT 5`);
   const [low] = await db.query("SELECT id,name,stock FROM products WHERE status='active' AND stock<=5 ORDER BY stock LIMIT 10");
   res.json({ ...t, views: v.views, cust: r.cust, rep: r.rep, daily, popular, cats, low });
 }));
@@ -438,6 +429,145 @@ app.delete('/api/admin/products/:id', auth('admin'), h(async (req, res) => {
   await db.query('DELETE FROM cart WHERE product_id=?', [id]);
   await db.query('DELETE FROM products WHERE id=?', [id]);
   res.json({ deleted: true });
+}));
+
+// --- STEP 12: SELLER & STOREFRONT ENDPOINTS ---
+
+app.get('/api/me', auth(), h(async (req, res) => {
+  const [[u]] = await db.query('SELECT id,name,role FROM users WHERE id=?', [req.user.id]);
+  if (!u) return res.status(401).json({ error: 'Login required' });
+  const [[st]] = await db.query('SELECT id,name,status,note FROM stores WHERE owner_id=?', [u.id]);
+  res.json({ token: sign(u), user: u, store: st || null });
+}));
+
+app.post('/api/seller/apply', auth('customer'), h(async (req, res) => {
+  const { name, address, whatsapp, description } = req.body;
+  if (!name || !address || !whatsapp) return res.status(400).json({ error: 'Shop name, address and WhatsApp number are required' });
+  const [[ex]] = await db.query('SELECT id FROM stores WHERE owner_id=?', [req.user.id]);
+  if (ex) return res.status(400).json({ error: 'You already submitted a shop' });
+  await db.query("INSERT INTO stores(name,owner_id,address,whatsapp,description,status) VALUES(?,?,?,?,?,'pending')", [name, req.user.id, address, String(whatsapp).replace(/\D/g, ''), description || null]);
+  res.json({ ok: 1 });
+}));
+
+app.get('/api/admin/stores', auth('admin'), h(async (req, res) => {
+  const [r] = await db.query("SELECT s.*,u.name owner,u.email FROM stores s LEFT JOIN users u ON u.id=s.owner_id ORDER BY FIELD(s.status,'pending','approved','rejected'), s.id DESC");
+  res.json(r);
+}));
+
+app.patch('/api/admin/stores/:id/status', auth('admin'), h(async (req, res) => {
+  const { status, note } = req.body;
+  if (!['approved', 'rejected', 'pending'].includes(status)) return res.status(400).json({ error: 'Bad status' });
+  const [[s]] = await db.query('SELECT owner_id FROM stores WHERE id=?', [req.params.id]);
+  if (!s) return res.status(404).json({ error: 'Not found' });
+  await db.query('UPDATE stores SET status=?,note=? WHERE id=?', [status, note || null, req.params.id]);
+  if (s.owner_id) await db.query("UPDATE users SET role=? WHERE id=? AND role<>'admin'", [status === 'approved' ? 'seller' : 'customer', s.owner_id]);
+  res.json({ ok: 1 });
+}));
+
+const myStore = async req => {
+  const [[s]] = await db.query("SELECT * FROM stores WHERE owner_id=? AND status='approved'", [req.user.id]);
+  if (!s) throw Error('Your shop is not approved yet');
+  return s;
+};
+
+app.get('/api/seller/products', auth('seller'), h(async (req, res) => {
+  const s = await myStore(req);
+  const [r] = await db.query('SELECT * FROM products WHERE store_id=? ORDER BY id DESC', [s.id]);
+  res.json(r);
+}));
+
+app.post('/api/seller/products', auth('seller'), h(async (req, res) => {
+  const s = await myStore(req);
+  if (!okProduct(req.body)) return res.status(400).json({ error: 'Name and a valid price are required' });
+  const [r] = await db.query('INSERT INTO products(name,category_id,mood,price,old_price,stock,image,description,store_id) VALUES(?,?,?,?,?,?,?,?,?)', [...PF(req.body), s.id]);
+  res.json({ id: r.insertId });
+}));
+
+app.put('/api/seller/products/:id', auth('seller'), h(async (req, res) => {
+  const s = await myStore(req);
+  if (!okProduct(req.body)) return res.status(400).json({ error: 'Name and a valid price are required' });
+  await db.query('UPDATE products SET name=?,category_id=?,mood=?,price=?,old_price=?,stock=?,image=?,description=? WHERE id=? AND store_id=?', [...PF(req.body), req.params.id, s.id]);
+  res.json({ ok: 1 });
+}));
+
+app.patch('/api/seller/products/:id/status', auth('seller'), h(async (req, res) => {
+  const s = await myStore(req);
+  await db.query('UPDATE products SET status=? WHERE id=? AND store_id=?', [req.body.status === 'archived' ? 'archived' : 'active', req.params.id, s.id]);
+  res.json({ ok: 1 });
+}));
+
+app.delete('/api/seller/products/:id', auth('seller'), h(async (req, res) => {
+  const s = await myStore(req);
+  const [[u]] = await db.query('SELECT COUNT(*) n FROM order_items WHERE product_id=?', [req.params.id]);
+  if (u.n) { await db.query("UPDATE products SET status='archived' WHERE id=? AND store_id=?", [req.params.id, s.id]); return res.json({ archived: true }); }
+  await db.query('DELETE FROM cart WHERE product_id=?', [req.params.id]);
+  await db.query('DELETE FROM products WHERE id=? AND store_id=?', [req.params.id, s.id]);
+  res.json({ deleted: true });
+}));
+
+app.get('/api/seller/summary', auth('seller'), h(async (req, res) => {
+  const s = await myStore(req);
+  const [[a]] = await db.query('SELECT COALESCE(SUM(CASE WHEN DATE(o.created_at)=CURDATE() THEN i.qty*i.price END),0) today, COALESCE(SUM(i.qty*i.price),0) total, COUNT(DISTINCT so.id) orders FROM sub_orders so JOIN orders o ON o.id=so.order_id JOIN order_items i ON i.sub_order_id=so.id WHERE so.store_id=? AND so.cancelled=0', [s.id]);
+  const [[f]] = await db.query('SELECT COUNT(*) n FROM store_follows WHERE store_id=?', [s.id]);
+  res.json({ store: s, ...a, followers: f.n });
+}));
+
+const subFor = async (req, res) => {
+  const [[s]] = await db.query('SELECT so.*,st.owner_id FROM sub_orders so JOIN stores st ON st.id=so.store_id WHERE so.id=?', [req.params.id]);
+  if (!s) { res.status(404).json({ error: 'Not found' }); return null; }
+  if (req.user.role === 'seller' && s.owner_id !== req.user.id) { res.status(403).json({ error: 'Not your store' }); return null; }
+  return s;
+};
+
+app.patch('/api/suborders/:id/advance', auth('admin', 'seller'), h(async (req, res) => {
+  const s = await subFor(req, res); if (!s) return;
+  if (s.cancelled) return res.status(400).json({ error: 'This order was rejected' });
+  if (s.status >= 7) return res.status(400).json({ error: 'Already delivered' });
+  await db.query('UPDATE sub_orders SET status=status+1 WHERE id=?', [s.id]);
+  await db.query('INSERT INTO tracking(sub_order_id,stage) VALUES(?,?)', [s.id, s.status + 1]);
+  res.json({ status: s.status + 1 });
+}));
+
+app.post('/api/suborders/:id/reject', auth('admin', 'seller'), h(async (req, res) => {
+  const s = await subFor(req, res); if (!s) return;
+  if (s.cancelled || s.status !== 1) return res.status(400).json({ error: 'Only new orders can be rejected' });
+  const [items] = await db.query('SELECT product_id,qty FROM order_items WHERE sub_order_id=?', [s.id]);
+  for (const i of items) await db.query('UPDATE products SET stock=stock+?, sold=GREATEST(sold-?,0) WHERE id=?', [i.qty, i.qty, i.product_id]);
+  await db.query('UPDATE sub_orders SET cancelled=1 WHERE id=?', [s.id]);
+  res.json({ ok: 1 });
+}));
+
+const optUser = req => { try { return jwt.verify((req.headers.authorization || '').slice(7), process.env.JWT_SECRET); } catch { return null; } };
+
+app.get('/api/stores', h(async (req, res) => {
+  const [r] = await db.query("SELECT s.id,s.name,s.description,s.address,(SELECT COUNT(*) FROM products p WHERE p.store_id=s.id AND p.status='active') products FROM stores s WHERE s.status='approved' ORDER BY (s.id=1) DESC, s.id");
+  res.json(r);
+}));
+
+app.get('/api/stores/:id', h(async (req, res) => {
+  const [[s]] = await db.query("SELECT * FROM stores WHERE id=? AND status='approved'", [req.params.id]);
+  if (!s) return res.status(404).json({ error: 'Shop not found' });
+  delete s.owner_id; delete s.note;
+  const u = optUser(req);
+  const [[f]] = await db.query('SELECT COUNT(*) n, MAX(user_id=?) me FROM store_follows WHERE store_id=?', [u ? u.id : 0, s.id]);
+  res.json({ ...s, followers: f.n, following: !!f.me });
+}));
+
+app.get('/api/stores/:id/products', h(async (req, res) => {
+  const tab = req.query.tab;
+  const order = { popular: 'p.sold DESC', new: 'p.created_at DESC, p.id DESC', offers: 'p.id DESC' }[tab] || 'p.sold DESC';
+  const [r] = await db.query(PSEL + " WHERE p.store_id=? AND p.status='active'" + (tab === 'offers' ? ' AND p.old_price>p.price' : '') + ' ORDER BY ' + order, [req.params.id]);
+  res.json(r);
+}));
+
+app.post('/api/stores/:id/follow', auth(), h(async (req, res) => {
+  await db.query('INSERT IGNORE INTO store_follows VALUES(?,?)', [req.user.id, req.params.id]);
+  res.json({ ok: 1 });
+}));
+
+app.delete('/api/stores/:id/follow', auth(), h(async (req, res) => {
+  await db.query('DELETE FROM store_follows WHERE user_id=? AND store_id=?', [req.user.id, req.params.id]);
+  res.json({ ok: 1 });
 }));
 
 // Default admin seeding (admin@auraverse.com / admin123)

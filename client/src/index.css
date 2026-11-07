@@ -424,3 +424,4 @@ nav b{margin-right:12px;cursor:pointer}
 .bars i{display:block;background:#8c4a73;border-radius:6px 6px 0 0}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
 @media(max-width:700px){.two{grid-template-columns:1fr}}
+.dir{padding:8px 14px;border:1px solid var(--plum);border-radius:999px;color:var(--plum);text-decoration:none}

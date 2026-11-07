@@ -9,7 +9,7 @@ const MOODS = ['Cute', 'Elegant', 'Minimal', 'Modest', 'Party', 'Casual'];
 const EMPTY = { name: '', category_id: 1, mood: 'Cute', price: '', old_price: '', stock: '', description: '', image: '' };
 const statusOf = p => p.status === 'archived' ? ['Archived', 'gray'] : p.stock <= 0 ? ['Out of stock', 'gray'] : p.stock <= 5 ? [`Only ${p.stock} left`, 'orange'] : ['Active', 'green'];
 
-function ProductForm({ initial, cats, onDone, onCancel }) {
+function ProductForm({ initial, cats, base, onDone, onCancel }) {
   const [f, setF] = useState(initial), [msg, setMsg] = useState('');
   const s = k => e => setF({ ...f, [k]: e.target.value });
   const pick = async e => {
@@ -21,8 +21,7 @@ function ProductForm({ initial, cats, onDone, onCancel }) {
   };
   const save = async () => {
     try {
-      if (f.id) await api('/admin/products/' + f.id, 'PUT', f);
-      else await api('/admin/products', 'POST', f);
+      if (f.id) await api(base + '/' + f.id, 'PUT', f); else await api(base, 'POST', f);
       onDone();
     } catch (er) { setMsg(er.message); }
   };
@@ -45,18 +44,18 @@ function ProductForm({ initial, cats, onDone, onCancel }) {
   );
 }
 
-function Products() {
+export function Products({ base = '/admin/products' }) {
   const [list, setList] = useState([]), [cats, setCats] = useState([]), [form, setForm] = useState(null), [q, setQ] = useState(''), [msg, setMsg] = useState('');
-  const load = () => api('/admin/products').then(setList);
+  const load = () => api(base).then(setList);
   useEffect(() => { load(); api('/categories').then(setCats); }, []);
-  const toggle = p => api(`/admin/products/${p.id}/status`, 'PATCH', { status: p.status === 'active' ? 'archived' : 'active' }).then(load);
+  const toggle = p => api(`${base}/${p.id}/status`, 'PATCH', { status: p.status === 'active' ? 'archived' : 'active' }).then(load);
   const del = async p => {
     if (!confirm(`Delete "${p.name}"?`)) return;
-    const r = await api('/admin/products/' + p.id, 'DELETE');
+    const r = await api(base + '/' + p.id, 'DELETE');
     setMsg(r.archived ? 'This product has past orders, so it was archived instead of deleted.' : 'Deleted ✓');
     load();
   };
-  if (form) return <ProductForm initial={form} cats={cats} onCancel={() => setForm(null)} onDone={() => { setForm(null); load(); }} />;
+  if (form) return <ProductForm initial={form} cats={cats} base={base} onCancel={() => setForm(null)} onDone={() => { setForm(null); load(); }} />;
   const shown = list.filter(p => p.name.toLowerCase().includes(q.toLowerCase()));
   return (
     <>
@@ -85,6 +84,32 @@ function Products() {
         </table>
       </div>
     </>
+  );
+}
+
+function StoresAdmin() {
+  const [list, setList] = useState([]);
+  const load = () => api('/admin/stores').then(setList);
+  useEffect(() => { load(); }, []);
+  const set = (s, status) => {
+    const note = prompt('Note (optional, seller will see this):', s.note || '');
+    if (note === null) return;
+    api(`/admin/stores/${s.id}/status`, 'PATCH', { status, note }).then(load);
+  };
+  return (
+    <div className="scroll">
+      <table>
+        <thead><tr><th>Shop</th><th>Owner</th><th>WhatsApp</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>{list.map(s => (
+          <tr key={s.id}><td>{s.name}<br /><small>{s.address}</small></td><td>{s.owner || '—'}<br /><small>{s.email}</small></td><td>{s.whatsapp || '—'}</td>
+            <td><span className={'pill ' + (s.status === 'approved' ? 'green' : s.status === 'pending' ? 'orange' : 'gray')}>{s.status}</span></td>
+            <td className="acts">{s.owner_id && <>
+              <button className="ghost" onClick={() => set(s, 'approved')}>Approve</button>
+              <button className="ghost" onClick={() => set(s, 'pending')}>More info</button>
+              <button className="ghost" onClick={() => set(s, 'rejected')}>Reject</button></>}</td></tr>
+        ))}</tbody>
+      </table>
+    </div>
   );
 }
 
@@ -153,6 +178,7 @@ export default function Admin({ wa, onWa }) {
           ['categories', 'Categories'],
           ['offers', 'Offers'],
           ['orders', 'Orders'],
+          ['stores', 'Stores'],
           ['coupons', 'Coupons'],
           ['settings', 'Settings']
         ].map(([k, l]) => (
@@ -165,6 +191,7 @@ export default function Admin({ wa, onWa }) {
         {tab === 'categories' && <Categories />}
         {tab === 'offers' && <Offers base="/admin/products" />}
         {tab === 'orders' && <Orders admin />}
+        {tab === 'stores' && <StoresAdmin />}
         {tab === 'coupons' && <Coupons />}
         {tab === 'settings' && <Settings wa={wa} onWa={onWa} />}
       </section>

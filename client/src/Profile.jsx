@@ -8,6 +8,7 @@ export default function Profile({ ctx }) {
       <div className="row">
         <button onClick={() => ctx.go('orders')}>My orders</button>
         <button onClick={() => ctx.go('wishlist')}>Wishlist</button>
+        {ctx.user.role === 'customer' && <button className="ghost" onClick={() => ctx.go('sellerapply')}>Become a seller</button>}
         <button className="ghost" onClick={ctx.logout}>Logout</button>
       </div>
       <h3>Saved addresses</h3>
