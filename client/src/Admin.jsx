@@ -4,6 +4,7 @@ import { uploadImage } from './upload.js';
 import Orders from './Orders.jsx';
 import Dashboard from './Dashboard.jsx';
 import { Offers, Categories } from './Catalog.jsx';
+import Places from './Places.jsx';
 
 const MOODS = ['Cute', 'Elegant', 'Minimal', 'Modest', 'Party', 'Casual'];
 const EMPTY = { name: '', category_id: 1, mood: 'Cute', price: '', old_price: '', stock: '', description: '', image: '' };
@@ -179,6 +180,7 @@ export default function Admin({ wa, onWa }) {
           ['offers', 'Offers'],
           ['orders', 'Orders'],
           ['stores', 'Stores'],
+          ['places', 'Places'],
           ['coupons', 'Coupons'],
           ['settings', 'Settings']
         ].map(([k, l]) => (
@@ -192,6 +194,7 @@ export default function Admin({ wa, onWa }) {
         {tab === 'offers' && <Offers base="/admin/products" />}
         {tab === 'orders' && <Orders admin />}
         {tab === 'stores' && <StoresAdmin />}
+        {tab === 'places' && <Places />}
         {tab === 'coupons' && <Coupons />}
         {tab === 'settings' && <Settings wa={wa} onWa={onWa} />}
       </section>

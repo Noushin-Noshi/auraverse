@@ -431,7 +431,7 @@ app.delete('/api/admin/products/:id', auth('admin'), h(async (req, res) => {
   res.json({ deleted: true });
 }));
 
-// --- STEP 12: SELLER & STOREFRONT ENDPOINTS ---
+// --- SELLER & STOREFRONT ENDPOINTS (STEP 12) ---
 
 app.get('/api/me', auth(), h(async (req, res) => {
   const [[u]] = await db.query('SELECT id,name,role FROM users WHERE id=?', [req.user.id]);
@@ -567,6 +567,40 @@ app.post('/api/stores/:id/follow', auth(), h(async (req, res) => {
 
 app.delete('/api/stores/:id/follow', auth(), h(async (req, res) => {
   await db.query('DELETE FROM store_follows WHERE user_id=? AND store_id=?', [req.user.id, req.params.id]);
+  res.json({ ok: 1 });
+}));
+
+// --- STEP 13: NEAR ME, MALLS & STORE LOCATIONS ENDPOINTS ---
+
+const nowT = () => new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Dhaka', hourCycle: 'h23' });
+const isOpen = (o, c) => { const t = nowT(); return o <= c ? (t >= o && t <= c) : (t >= o || t <= c); };
+const HAV = '6371*ACOS(LEAST(1,COS(RADIANS(?))*COS(RADIANS(lat))*COS(RADIANS(lng)-RADIANS(?))+SIN(RADIANS(?))*SIN(RADIANS(lat))))';
+
+app.get('/api/near', h(async (req, res) => {
+  const lat = +req.query.lat, lng = +req.query.lng, radius = +req.query.radius || 5;
+  if (!isFinite(lat) || !isFinite(lng)) return res.status(400).json({ error: 'lat and lng required' });
+  const [malls] = await db.query(`SELECT id,name,address,lat,lng,open_time,close_time,rating,${HAV} AS km FROM malls HAVING km<=?`, [lat, lng, lat, radius]);
+  const [shops] = await db.query(`SELECT s.id,s.name,s.category,s.address,s.lat,s.lng,s.open_time,s.close_time,s.delivery,s.delivery_min,s.rating,EXISTS(SELECT 1 FROM products p WHERE p.store_id=s.id AND p.status='active' AND p.old_price>p.price) AS offers,${HAV} AS km FROM stores s WHERE s.status='approved' AND s.lat IS NOT NULL HAVING km<=?`, [lat, lng, lat, radius]);
+  const out = [
+    ...malls.map(m => ({ ...m, kind: 'mall', category: 'Malls', delivery: 0, offers: 0 })),
+    ...shops.map(s => ({ ...s, kind: s.id === 1 ? 'pickup' : 'shop' })),
+  ].map(p => ({ ...p, km: Math.round(p.km * 10) / 10, open: isOpen(p.open_time, p.close_time), offers: !!p.offers, delivery: !!p.delivery }));
+  out.sort((a, b) => a.km - b.km);
+  res.json(out);
+}));
+
+app.get('/api/malls/:id', h(async (req, res) => {
+  const [[m]] = await db.query('SELECT * FROM malls WHERE id=?', [req.params.id]);
+  if (!m) return res.status(404).json({ error: 'Mall not found' });
+  const [stores] = await db.query("SELECT id,name,category,rating FROM stores WHERE mall_id=? AND status='approved'", [m.id]);
+  const counts = {};
+  stores.forEach(s => { counts[s.category] = (counts[s.category] || 0) + 1; });
+  res.json({ ...m, open: isOpen(m.open_time, m.close_time), counts, stores });
+}));
+
+app.put('/api/admin/stores/:id/location', auth('admin'), h(async (req, res) => {
+  const b = req.body;
+  await db.query('UPDATE stores SET category=?,lat=?,lng=?,mall_id=?,open_time=?,close_time=?,delivery=?,delivery_min=? WHERE id=?', [b.category || null, b.lat || null, b.lng || null, b.mall_id || null, b.open_time || '10:00:00', b.close_time || '21:00:00', b.delivery ? 1 : 0, +b.delivery_min || 45, req.params.id]);
   res.json({ ok: 1 });
 }));
 

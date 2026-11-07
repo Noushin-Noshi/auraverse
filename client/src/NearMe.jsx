@@ -1,0 +1,87 @@
+import { useState, useEffect, useRef } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { api } from './api.js';
+
+export const CENTER = [24.8949, 91.8687];
+const COLORS = { pickup: '#7a2a5c', Malls: '#f4a261', Fashion: '#2f9e44', Beauty: '#e64980', Jewellery: '#d4a017', Gifts: '#339af0' };
+const colorOf = p => p.kind === 'pickup' ? COLORS.pickup : COLORS[p.category] || '#888';
+const pin = c => L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 18], html: `<div style="background:${c};width:18px;height:18px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:2px solid #fff;box-shadow:0 1px 4px #0006"></div>` });
+const CATS = ['All', 'Malls', 'Fashion', 'Beauty', 'Jewellery', 'Gifts'];
+const FLT = [['open', 'Open now'], ['delivery', 'Delivery'], ['under1', 'Under 1 km'], ['offers', 'Offers'], ['rating', 'Rating 4.5+']];
+
+function Card({ p, ctx }) {
+  const [m, setM] = useState(null);
+  useEffect(() => { setM(null); if (p.kind === 'mall') api('/malls/' + p.id).then(setM); }, [p.id, p.kind]);
+  return (
+    <div className="mapcard card">
+      <div className="sec" style={{ margin: 0 }}><b>{p.name}</b><span className={'pill ' + (p.open ? 'green' : 'gray')}>{p.open ? 'Open' : 'Closed'}</span></div>
+      <small>{p.km} km · ★ {p.rating} · {p.open ? `closes ${p.close_time.slice(0, 5)}` : `opens ${p.open_time.slice(0, 5)}`}</small>
+      {m && <div className="row">{Object.entries(m.counts).map(([k, v]) => <span key={k}><b>{v}</b> {k}</span>)}</div>}
+      <div className="row">
+        {p.kind === 'mall' ? <button onClick={() => ctx.go('mall', p.id)}>Explore mall</button> : <button onClick={() => ctx.go('store', p.id)}>Visit store</button>}
+        <a className="dir" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`}>Get directions</a>
+      </div>
+    </div>
+  );
+}
+
+export default function NearMe({ ctx }) {
+  const [pos, setPos] = useState(CENTER), [gps, setGps] = useState(false), [radius, setRadius] = useState(3), [all, setAll] = useState([]);
+  const [cat, setCat] = useState('All'), [flt, setFlt] = useState({}), [sel, setSel] = useState(null);
+  const el = useRef(), map = useRef(), layer = useRef();
+
+  useEffect(() => {
+    map.current = L.map(el.current).setView(CENTER, 14);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map.current);
+    layer.current = L.layerGroup().addTo(map.current);
+    return () => map.current.remove();
+  }, []);
+
+  useEffect(() => { api(`/near?lat=${pos[0]}&lng=${pos[1]}&radius=${radius}`).then(setAll); }, [pos, radius]);
+  const shown = all.filter(p => (cat === 'All' || p.category === cat) && (!flt.open || p.open) && (!flt.delivery || p.delivery) && (!flt.under1 || p.km <= 1) && (!flt.offers || p.offers) && (!flt.rating || p.rating >= 4.5));
+
+  useEffect(() => {
+    layer.current.clearLayers();
+    shown.forEach(p => L.marker([p.lat, p.lng], { icon: pin(colorOf(p)) }).on('click', () => setSel(p)).addTo(layer.current));
+    if (gps) L.circleMarker(pos, { radius: 8, color: '#1c7ed6' }).addTo(layer.current);
+  }, [all, cat, flt, gps, pos]);
+
+  const pick = p => { setSel(p); map.current.setView([p.lat, p.lng], 16); };
+  const locate = () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(
+    r => { const c = [r.coords.latitude, r.coords.longitude]; setPos(c); setGps(true); map.current.setView(c, 14); },
+    () => ctx.flash('Location permission not granted')) : ctx.flash('Browser does not support geolocation');
+
+  return (
+    <main className="wide">
+      <div className="near">
+        <div>
+          <h2 style={{ marginTop: 0 }}>Shops around you</h2>
+          <div className="row">
+            <select value={radius} onChange={e => setRadius(+e.target.value)}>{[1, 3, 5, 10].map(r => <option key={r} value={r}>Within {r} km</option>)}</select>
+            <button className="ghost" onClick={locate}>Use my location</button>
+          </div>
+          <div className="chips">{CATS.map(c => <button key={c} className={cat === c ? 'on' : ''} onClick={() => setCat(c)}>{c}</button>)}</div>
+          <div className="chips">{FLT.map(([k, l]) => <button key={k} className={flt[k] ? 'on' : ''} onClick={() => setFlt({ ...flt, [k]: !flt[k] })}>{l}</button>)}</div>
+          {shown.map(p => (
+            <div className="card link" key={p.kind + p.id} style={{ marginBottom: 8 }} onClick={() => pick(p)}>
+              <div className="sec" style={{ margin: 0 }}><b>{p.name}</b><small>{p.km} km</small></div>
+              <small>{p.category || 'AuraVerse pickup'} · ★ {p.rating} · <span style={{ color: p.open ? '#2f9e44' : '#999' }}>{p.open ? 'Open' : 'Closed'}</span>{p.delivery ? ` · delivery ${p.delivery_min || 45} min` : ''}</small>
+            </div>
+          ))}
+          {!shown.length && <p>No results found. Try increasing radius or clearing filters.</p>}
+        </div>
+        <div className="mapwrap">
+          <div ref={el} className="mapbox" />
+          <div className="legend card">
+            <b>Map key</b>
+            {Object.entries({ 'AuraVerse pickup': COLORS.pickup, Malls: COLORS.Malls, Fashion: COLORS.Fashion, Beauty: COLORS.Beauty, Jewellery: COLORS.Jewellery, Gifts: COLORS.Gifts }).map(([k, c]) => (
+              <div key={k}><span className="dot" style={{ background: c }} /> {k}</div>
+            ))}
+          </div>
+          {sel && <Card p={sel} ctx={ctx} />}
+        </div>
+      </div>
+    </main>
+  );
+}

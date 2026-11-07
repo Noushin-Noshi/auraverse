@@ -13,6 +13,8 @@ import Track from './Track.jsx';
 import Seller from './Seller.jsx';
 import SellerApply from './SellerApply.jsx';
 import StoreList, { Store } from './Stores.jsx';
+import NearMe from './NearMe.jsx';
+import Mall from './Mall.jsx';
 
 export default function App() {
   const [user, setUser] = useState(() => JSON.parse(localStorage.user || 'null'));
@@ -69,6 +71,7 @@ export default function App() {
         <input className="navsearch" placeholder="Search dresses, bags, shops" value={nq} onChange={e => setNq(e.target.value)} onKeyDown={e => e.key === 'Enter' && go('shop', { q: nq })} />
         {['Fashion', 'Beauty', 'Care', 'Lifestyle'].map(c => <button key={c} onClick={() => go('shop', { category: c })}>{c}</button>)}
         <button onClick={() => go('stores')}>Shops</button>
+        <button className="nm" onClick={() => go('near')}>Near Me</button>
         <span className="sp" />
         <button onClick={() => needLogin('wishlist')}>Wishlist{wishIds.size > 0 && <i className="cnt">{wishIds.size}</i>}</button>
         <button onClick={() => needLogin('cart')}>Cart{cartCount > 0 && <i className="cnt">{cartCount}</i>}</button>
@@ -91,6 +94,8 @@ export default function App() {
       {page === 'store' && <Store id={arg} ctx={ctx} />}
       {page === 'sellerapply' && user && <SellerApply ctx={ctx} />}
       {page === 'seller' && user?.role === 'seller' && <Seller />}
+      {page === 'near' && <NearMe ctx={ctx} />}
+      {page === 'mall' && <Mall id={arg} ctx={ctx} />}
 
       {toast && <div className="toast">{toast}</div>}
       {wa && <a className="wa" target="_blank" rel="noreferrer" href={`https://wa.me/${wa}?text=${encodeURIComponent('Hi! I have a question about AuraVerse.')}`}>💬 WhatsApp</a>}

@@ -425,3 +425,11 @@ nav b{margin-right:12px;cursor:pointer}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
 @media(max-width:700px){.two{grid-template-columns:1fr}}
 .dir{padding:8px 14px;border:1px solid var(--plum);border-radius:999px;color:var(--plum);text-decoration:none}
+.nm{background:#ffffff33!important;font-weight:700}
+main.wide{max-width:1300px}
+.near{display:grid;grid-template-columns:340px 1fr;gap:16px;margin-top:12px}
+.mapwrap{position:relative}.mapbox{height:600px;border-radius:16px}
+.mapcard{position:absolute;left:12px;right:12px;bottom:12px;z-index:1000}
+.legend{position:absolute;top:12px;right:12px;z-index:1000;font-size:12px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%}
+@media(max-width:800px){.near{grid-template-columns:1fr}}

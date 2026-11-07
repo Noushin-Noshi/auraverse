@@ -1,20 +1,29 @@
 import { useState, useEffect } from 'react';
 import { api } from './api.js';
 import ProductCard, { cardProps } from './ProductCard.jsx';
+import { CENTER } from './NearMe.jsx';
 
 const MOODS = ['Cute', 'Elegant', 'Minimal', 'Modest', 'Party', 'Casual'];
 
 export default function Home({ ctx }) {
   const [all, setAll] = useState([]), [q, setQ] = useState(''), [hint, setHint] = useState('');
-  useEffect(() => { api('/products').then(setAll); }, []);
-  const ask = () => q.trim() ? ctx.go('shop', { q: q.trim() }) : setHint('Kichu likhun, jemon: dress under 1000');
+  const [near, setNear] = useState([]);
+
+  useEffect(() => { 
+    api('/products').then(setAll); 
+    api(`/near?lat=${CENTER[0]}&lng=${CENTER[1]}&radius=5`).then(r => setNear(r.slice(0, 3))).catch(() => {});
+  }, []);
+
+  const ask = () => q.trim() ? ctx.go('shop', { q: q.trim() }) : setHint('Please type something, e.g., dress under 1000');
   const mine = all.filter(p => p.store_id === 1);
+  
   const row = (title, items, arg) => items.length > 0 && (
     <section>
       <div className="sec"><h2>{title}</h2><a href="#" onClick={e => { e.preventDefault(); ctx.go('shop', arg); }}>View all</a></div>
       <div className="grid">{items.slice(0, 5).map(p => <ProductCard key={p.id} p={p} {...cardProps(ctx, p)} />)}</div>
     </section>
   );
+
   return (
     <main>
       <section className="hero">
@@ -30,13 +39,32 @@ export default function Home({ ctx }) {
         </div>
         <div className="chips"><span>What's your vibe?</span>{MOODS.map(m => <button key={m} onClick={() => ctx.go('shop', { mood: m })}>{m}</button>)}</div>
       </section>
+
       {row('Made for You by AuraVerse', mine, null)}
       {row('AuraVerse Exclusives', mine.filter(p => ['New', 'Trending', 'Best seller'].includes(p.badge)), { sort: 'newest' })}
+      
+      <section>
+        <div className="sec">
+          <h2>Discover Near You</h2>
+          <a href="#" onClick={e => { e.preventDefault(); ctx.go('near'); }}>Open map</a>
+        </div>
+        <div className="grid">
+          {near.map(p => (
+            <div className="card link" key={p.kind + p.id} onClick={() => ctx.go('near')}>
+              <b>{p.name}</b>
+              <small>{p.km} km · {p.open ? 'Open' : 'Closed'} · ★ {p.rating}</small>
+            </div>
+          ))}
+        </div>
+      </section>
+
       <section id="moods">
         <div className="sec"><h2>Shop by Mood</h2></div>
         <div className="chips">{MOODS.map(m => <button key={m} onClick={() => ctx.go('shop', { mood: m })}>{m}</button>)}</div>
       </section>
+
       {row("Today's Offers", all.filter(p => p.old_price > p.price), { sale: true })}
+      
       <section className="helpbar">
         <b>Need help? Ask AuraVerse AI</b>
         <button onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>Ask now</button>
