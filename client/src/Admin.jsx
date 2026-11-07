@@ -5,6 +5,7 @@ import Orders from './Orders.jsx';
 import Dashboard from './Dashboard.jsx';
 import { Offers, Categories } from './Catalog.jsx';
 import Places from './Places.jsx';
+import { Broadcast } from './Notifications.jsx'; // STEP 14 (edit 1)
 
 const MOODS = ['Cute', 'Elegant', 'Minimal', 'Modest', 'Party', 'Casual'];
 const EMPTY = { name: '', category_id: 1, mood: 'Cute', price: '', old_price: '', stock: '', description: '', image: '' };
@@ -119,9 +120,9 @@ function Coupons() {
   const load = () => api('/admin/coupons').then(setList);
   useEffect(() => { load(); }, []);
   const s = k => e => setF({ ...f, [k]: e.target.value });
-  const add = async () => { 
-    try { await api('/admin/coupons', 'POST', f); setMsg('Added ✓'); load(); } 
-    catch (e) { setMsg(e.message); } 
+  const add = async () => {
+    try { await api('/admin/coupons', 'POST', f); setMsg('Added ✓'); load(); }
+    catch (e) { setMsg(e.message); }
   };
   return (
     <>
@@ -182,6 +183,7 @@ export default function Admin({ wa, onWa }) {
           ['stores', 'Stores'],
           ['places', 'Places'],
           ['coupons', 'Coupons'],
+          ['notify', 'Notify'], // STEP 14 (edit 2)
           ['settings', 'Settings']
         ].map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
@@ -196,6 +198,7 @@ export default function Admin({ wa, onWa }) {
         {tab === 'stores' && <StoresAdmin />}
         {tab === 'places' && <Places />}
         {tab === 'coupons' && <Coupons />}
+        {tab === 'notify' && <Broadcast />} {/* STEP 14 (edit 3) */}
         {tab === 'settings' && <Settings wa={wa} onWa={onWa} />}
       </section>
     </div>

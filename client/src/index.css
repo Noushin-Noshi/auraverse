@@ -433,3 +433,6 @@ main.wide{max-width:1300px}
 .legend{position:absolute;top:12px;right:12px;z-index:1000;font-size:12px}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%}
 @media(max-width:800px){.near{grid-template-columns:1fr}}
+.nitem{cursor:pointer;margin-bottom:8px;border-left:4px solid transparent}
+.nitem.unread{border-left-color:var(--plum);background:#fbeef4}
+.form label span{display:flex;gap:6px;align-items:center}

@@ -11,47 +11,47 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// Database connection pool (with Step 8 requirements)
+// Database connection pool
 const db = mysql.createPool({
   host: process.env.DB_HOST || 'localhost',
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASS || '',
   database: 'auraverse',
   decimalNumbers: true,
-  dateStrings: ['DATE']
+  dateStrings: ['DATE'],
 });
 
 // JWT sign helper
 const sign = u => jwt.sign({ id: u.id, role: u.role, name: u.name }, process.env.JWT_SECRET, { expiresIn: '24h' });
 
 // Auth middleware
-const auth = (...roles) => (req, res, next) => {  
-  try {    
-    const u = jwt.verify((req.headers.authorization || '').slice(7), process.env.JWT_SECRET);    
-    if (roles.length && !roles.includes(u.role)) return res.status(403).json({ error: 'Forbidden' });    
-    req.user = u; 
-    next();  
-  } catch { 
-    res.status(401).json({ error: 'Login required' }); 
+const auth = (...roles) => (req, res, next) => {
+  try {
+    const u = jwt.verify((req.headers.authorization || '').slice(7), process.env.JWT_SECRET);
+    if (roles.length && !roles.includes(u.role)) return res.status(403).json({ error: 'Forbidden' });
+    req.user = u;
+    next();
+  } catch {
+    res.status(401).json({ error: 'Login required' });
   }
 };
 
-// Async handler wrapper
-const h = f => (req, res) => f(req, res).catch(e => res.status(500).json({ error: e.message }));
+// Async handler wrapper (errors are also printed in the terminal)
+const h = f => (req, res) => f(req, res).catch(e => { console.error(e); res.status(500).json({ error: e.message }); });
 
-// Health check endpoint
+// Health check
 app.get('/api/health', h(async (req, res) => {
   await db.query('SELECT 1');
   res.json({ server: 'ok', database: 'ok' });
 }));
 
-// Categories endpoint
+// Categories
 app.get('/api/categories', h(async (req, res) => {
   const [r] = await db.query('SELECT * FROM categories');
   res.json(r);
 }));
 
-// Settings endpoints (WhatsApp configuration)
+// Settings (WhatsApp number, delivery fee)
 app.get('/api/settings', h(async (req, res) => {
   const [r] = await db.query('SELECT k,v FROM settings');
   res.json(Object.fromEntries(r.map(x => [x.k, x.v])));
@@ -63,36 +63,34 @@ app.put('/api/admin/settings', auth('admin'), h(async (req, res) => {
   res.json({ whatsapp: w });
 }));
 
-// --- PRODUCTS ENDPOINTS ---
-
+// ---------- PRODUCTS ----------
 const BADGE = `CASE WHEN p.old_price IS NOT NULL AND p.old_price>p.price THEN 'Sale' WHEN p.created_at>NOW()-INTERVAL 14 DAY THEN 'New' WHEN p.sold>=200 THEN 'Best seller' WHEN p.sold>=150 THEN 'Trending' ELSE '' END`;
 const PSEL = `SELECT p.*, s.name store, c.name category, ${BADGE} AS badge FROM products p JOIN stores s ON s.id=p.store_id LEFT JOIN categories c ON c.id=p.category_id`;
 
-app.get('/api/products', h(async (req, res) => {  
-  const { q, mood, category, min, max, rating, instock, sale, sort } = req.query;  
-  let sql = PSEL + " WHERE p.status='active'";  
-  const a = [];  
-  if (q) { sql += ' AND p.name LIKE ?'; a.push(`%${q}%`); }  
-  if (mood) { sql += ' AND p.mood=?'; a.push(mood); }  
-  if (category) { sql += ' AND c.name=?'; a.push(category); }  
-  if (min) { sql += ' AND p.price>=?'; a.push(+min); }  
-  if (max) { sql += ' AND p.price<=?'; a.push(+max); }  
-  if (rating) { sql += ' AND p.rating>=?'; a.push(+rating); }  
-  if (instock) sql += ' AND p.stock>0';  
-  if (sale) sql += ' AND p.old_price>p.price';  
-  const order = { price_asc: 'p.price ASC', price_desc: 'p.price DESC', newest: 'p.created_at DESC, p.id DESC', best: 'p.sold DESC' }[sort] || 'p.id ASC';  
-  const [rows] = await db.query(sql + ` ORDER BY (p.store_id=1) DESC, ${order}`, a);  
+app.get('/api/products', h(async (req, res) => {
+  const { q, mood, category, min, max, rating, instock, sale, sort } = req.query;
+  let sql = PSEL + " WHERE p.status='active'";
+  const a = [];
+  if (q) { sql += ' AND p.name LIKE ?'; a.push(`%${q}%`); }
+  if (mood) { sql += ' AND p.mood=?'; a.push(mood); }
+  if (category) { sql += ' AND c.name=?'; a.push(category); }
+  if (min) { sql += ' AND p.price>=?'; a.push(+min); }
+  if (max) { sql += ' AND p.price<=?'; a.push(+max); }
+  if (rating) { sql += ' AND p.rating>=?'; a.push(+rating); }
+  if (instock) sql += ' AND p.stock>0';
+  if (sale) sql += ' AND p.old_price>p.price';
+  const order = { price_asc: 'p.price ASC', price_desc: 'p.price DESC', newest: 'p.created_at DESC, p.id DESC', best: 'p.sold DESC' }[sort] || 'p.id ASC';
+  const [rows] = await db.query(sql + ` ORDER BY (p.store_id=1) DESC, ${order}`, a);
   res.json(rows);
 }));
 
-app.get('/api/products/:id', h(async (req, res) => {  
-  const [[p]] = await db.query(PSEL + " WHERE p.id=? AND p.status='active'", [req.params.id]);  
+app.get('/api/products/:id', h(async (req, res) => {
+  const [[p]] = await db.query(PSEL + " WHERE p.id=? AND p.status='active'", [req.params.id]);
   if (p) db.query('INSERT INTO product_views(product_id) VALUES(?)', [p.id]).catch(() => {});
-  p ? res.json(p) : res.status(404).json({ error: 'Product not found' });  
+  p ? res.json(p) : res.status(404).json({ error: 'Product not found' });
 }));
 
-// --- WISHLIST ENDPOINTS ---
-
+// ---------- WISHLIST ----------
 app.get('/api/wishlist', auth(), h(async (req, res) => {
   const [r] = await db.query(PSEL + " JOIN wishlist w ON w.product_id=p.id WHERE w.user_id=? AND p.status='active' ORDER BY p.id DESC", [req.user.id]);
   res.json(r);
@@ -110,29 +108,35 @@ app.delete('/api/wishlist/:pid', auth(), h(async (req, res) => {
   res.json({ ok: 1 });
 }));
 
-// Register endpoint
-app.post('/api/register', h(async (req, res) => {  
-  const { name, email, password } = req.body;  
-  if (!name || !email || !password || password.length < 6) return res.status(400).json({ error: 'Name, email, password (6+) required' });  
-  const [[ex]] = await db.query('SELECT id FROM users WHERE email=?', [email]);  
-  if (ex) return res.status(400).json({ error: 'Email already used' });  
-  const [r] = await db.query('INSERT INTO users(name,email,password) VALUES(?,?,?)', [name, email, await bcrypt.hash(password, 10)]);  
-  const u = { id: r.insertId, role: 'customer', name };  
+// ---------- AUTH ----------
+app.post('/api/register', h(async (req, res) => {
+  const { name, email, password } = req.body;
+  if (!name || !email || !password || password.length < 6) return res.status(400).json({ error: 'Name, email, password (6+) required' });
+  const [[ex]] = await db.query('SELECT id FROM users WHERE email=?', [email]);
+  if (ex) return res.status(400).json({ error: 'Email already used' });
+  const [r] = await db.query('INSERT INTO users(name,email,password) VALUES(?,?,?)', [name, email, await bcrypt.hash(password, 10)]);
+  const u = { id: r.insertId, role: 'customer', name };
   res.json({ token: sign(u), user: u });
 }));
 
-// Login endpoint
-app.post('/api/login', h(async (req, res) => {  
-  const [[u]] = await db.query('SELECT * FROM users WHERE email=?', [req.body.email]);  
-  if (!u || !(await bcrypt.compare(req.body.password || '', u.password))) return res.status(401).json({ error: 'Wrong email or password' });  
+app.post('/api/login', h(async (req, res) => {
+  const [[u]] = await db.query('SELECT * FROM users WHERE email=?', [req.body.email]);
+  if (!u || !(await bcrypt.compare(req.body.password || '', u.password))) return res.status(401).json({ error: 'Wrong email or password' });
   res.json({ token: sign(u), user: { id: u.id, role: u.role, name: u.name } });
 }));
 
-// --- CART ENDPOINTS ---
-
+// ---------- CART ----------
 app.get('/api/cart', auth(), h(async (req, res) => {
   const [r] = await db.query('SELECT c.product_id,c.qty,p.name,p.price,p.stock,p.image,p.store_id,s.name store FROM cart c JOIN products p ON p.id=c.product_id JOIN stores s ON s.id=p.store_id WHERE c.user_id=? ORDER BY p.store_id', [req.user.id]);
   res.json(r);
+}));
+
+app.post('/api/cart', auth(), h(async (req, res) => {
+  const { product_id, qty = 1 } = req.body;
+  const [[p]] = await db.query('SELECT stock FROM products WHERE id=?', [product_id]);
+  if (!p || p.stock < 1) return res.status(400).json({ error: 'Out of stock' });
+  await db.query('INSERT INTO cart VALUES(?,?,?) ON DUPLICATE KEY UPDATE qty=LEAST(qty+VALUES(qty),?)', [req.user.id, product_id, qty, p.stock]);
+  res.json({ ok: 1 });
 }));
 
 app.put('/api/cart/:pid', auth(), h(async (req, res) => {
@@ -142,13 +146,12 @@ app.put('/api/cart/:pid', auth(), h(async (req, res) => {
   res.json({ qty });
 }));
 
-app.delete('/api/cart/:pid', auth(), h(async (req, res) => {  
-  await db.query('DELETE FROM cart WHERE user_id=? AND product_id=?', [req.user.id, req.params.pid]);  
+app.delete('/api/cart/:pid', auth(), h(async (req, res) => {
+  await db.query('DELETE FROM cart WHERE user_id=? AND product_id=?', [req.user.id, req.params.pid]);
   res.json({ ok: 1 });
 }));
 
-// --- ADDRESS BOOK ENDPOINTS ---
-
+// ---------- ADDRESS BOOK ----------
 app.get('/api/addresses', auth(), h(async (req, res) => {
   const [r] = await db.query('SELECT * FROM addresses WHERE user_id=? ORDER BY id DESC', [req.user.id]);
   res.json(r);
@@ -166,8 +169,7 @@ app.delete('/api/addresses/:id', auth(), h(async (req, res) => {
   res.json({ ok: 1 });
 }));
 
-// --- COUPON ENDPOINTS ---
-
+// ---------- COUPONS ----------
 const couponCheck = async (conn, uid, code, subtotal) => {
   if (!code) return { discount: 0 };
   const [[c]] = await conn.query('SELECT * FROM coupons WHERE code=?', [code.trim().toUpperCase()]);
@@ -205,64 +207,54 @@ app.delete('/api/admin/coupons/:id', auth('admin'), h(async (req, res) => {
   res.json({ ok: 1 });
 }));
 
-// --- CHECKOUT & ORDERS ENDPOINTS ---
-
-app.post('/api/orders', auth(), h(async (req, res) => {  
+// ---------- CHECKOUT ----------
+app.post('/api/orders', auth(), h(async (req, res) => {
   const [[ad]] = await db.query('SELECT * FROM addresses WHERE id=? AND user_id=?', [req.body.address_id, req.user.id]);
   if (!ad) return res.status(400).json({ error: 'Please choose a delivery address' });
   const addr = `${ad.label}: ${ad.line}, ${ad.city} · ${ad.phone}`;
   const [[fee]] = await db.query("SELECT v FROM settings WHERE k='delivery_fee'");
   const delivery = +(fee ? fee.v : 0);
-  const c = await db.getConnection();  
-  try {    
-    await c.beginTransaction();    
-    const [items] = await c.query(
-      'SELECT c.product_id, c.qty, p.price, p.store_id FROM cart c JOIN products p ON p.id=c.product_id WHERE c.user_id=? FOR UPDATE', 
-      [req.user.id]
-    );    
-    if (!items.length) throw Error('Cart is empty');    
-    
-    const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);    
+  const c = await db.getConnection();
+  try {
+    await c.beginTransaction();
+    const [items] = await c.query('SELECT c.product_id, c.qty, p.price, p.store_id FROM cart c JOIN products p ON p.id=c.product_id WHERE c.user_id=? FOR UPDATE', [req.user.id]);
+    if (!items.length) throw Error('Cart is empty');
+
+    const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
     const cp = await couponCheck(c, req.user.id, req.body.coupon, subtotal);
     const total = subtotal + delivery - cp.discount;
 
-    const [o] = await c.query('INSERT INTO orders(user_id,total,subtotal,delivery_fee,discount,coupon_id,address) VALUES(?,?,?,?,?,?,?)', [req.user.id, total, subtotal, delivery, cp.discount, cp.id || null, addr]);    
-    
+    const [o] = await c.query('INSERT INTO orders(user_id,total,subtotal,delivery_fee,discount,coupon_id,address) VALUES(?,?,?,?,?,?,?)', [req.user.id, total, subtotal, delivery, cp.discount, cp.id || null, addr]);
+
     if (cp.id) {
       await c.query('INSERT INTO coupon_uses VALUES(?,?)', [req.user.id, cp.id]);
       await c.query('UPDATE coupons SET used=used+1 WHERE id=?', [cp.id]);
     }
 
-    const subs = {};    
-    for (const i of items) {      
-      const [st] = await c.query(
-        "UPDATE products SET stock=stock-?, sold=sold+? WHERE id=? AND stock>=? AND status='active'", 
-        [i.qty, i.qty, i.product_id, i.qty]
-      );      
-      if (!st.affectedRows) throw Error('Not enough stock for product #' + i.product_id);      
-      
-      if (!subs[i.store_id]) {        
-        const [s] = await c.query('INSERT INTO sub_orders(order_id,store_id) VALUES(?,?)', [o.insertId, i.store_id]);        
-        subs[i.store_id] = s.insertId;        
-        await c.query('INSERT INTO tracking(sub_order_id,stage) VALUES(?,1)', [s.insertId]);      
-      }      
-      await c.query('INSERT INTO order_items(sub_order_id,product_id,qty,price) VALUES(?,?,?,?)', [subs[i.store_id], i.product_id, i.qty, i.price]);    
-    }    
-    
-    await c.query('DELETE FROM cart WHERE user_id=?', [req.user.id]);    
-    await c.commit();    
-    res.json({ order_id: o.insertId, total });  
-  } catch (e) { 
-    await c.rollback(); 
-    res.status(400).json({ error: e.message }); 
-  }   
-  finally { 
-    c.release(); 
+    const subs = {};
+    for (const i of items) {
+      const [st] = await c.query("UPDATE products SET stock=stock-?, sold=sold+? WHERE id=? AND stock>=? AND status='active'", [i.qty, i.qty, i.product_id, i.qty]);
+      if (!st.affectedRows) throw Error('Not enough stock for product #' + i.product_id);
+      if (!subs[i.store_id]) {
+        const [s] = await c.query('INSERT INTO sub_orders(order_id,store_id) VALUES(?,?)', [o.insertId, i.store_id]);
+        subs[i.store_id] = s.insertId;
+        await c.query('INSERT INTO tracking(sub_order_id,stage) VALUES(?,1)', [s.insertId]);
+      }
+      await c.query('INSERT INTO order_items(sub_order_id,product_id,qty,price) VALUES(?,?,?,?)', [subs[i.store_id], i.product_id, i.qty, i.price]);
+    }
+
+    await c.query('DELETE FROM cart WHERE user_id=?', [req.user.id]);
+    await c.commit();
+    res.json({ order_id: o.insertId, total });
+  } catch (e) {
+    await c.rollback();
+    res.status(400).json({ error: e.message });
+  } finally {
+    c.release();
   }
 }));
 
-// --- ORDER TRACKING & SHAREABLE LINK ENDPOINTS ---
-
+// ---------- ORDERS + TRACKING ----------
 const STAGES = ['Placed', 'Confirmed', 'Packed', 'Courier', 'In Transit', 'Out for Delivery', 'Delivered'];
 const SUB = `SELECT so.*, o.address, o.created_at, s.name store FROM sub_orders so JOIN orders o ON o.id=so.order_id JOIN stores s ON s.id=so.store_id`;
 
@@ -275,24 +267,17 @@ const details = async subs => {
   return subs;
 };
 
-app.get('/api/orders', auth(), h(async (req, res) => {  
-  try {
-    const [subs] = await db.query(SUB + ` WHERE o.user_id = ? ORDER BY so.id DESC`, [req.user.id]);  
-    await details(subs);
-    res.json(subs);
-  } catch (err) {
-    res.json([]);
-  }
+app.get('/api/orders', auth(), h(async (req, res) => {
+  const [subs] = await db.query(SUB + ' WHERE o.user_id=? ORDER BY so.id DESC', [req.user.id]);
+  res.json(await details(subs));
 }));
 
-app.get('/api/admin/orders', auth('admin', 'seller'), h(async (req, res) => {  
-  try {
-    const [subs] = await db.query(SUB + ` ORDER BY so.id DESC`);  
-    await details(subs);
-    res.json(subs);
-  } catch (err) {
-    res.json([]);
-  }
+// admin sees all orders, a seller sees only their own shop's orders
+app.get('/api/admin/orders', auth('admin', 'seller'), h(async (req, res) => {
+  const [subs] = req.user.role === 'seller'
+    ? await db.query(SUB + ' WHERE s.owner_id=? ORDER BY so.id DESC', [req.user.id])
+    : await db.query(SUB + ' ORDER BY so.id DESC');
+  res.json(await details(subs));
 }));
 
 app.get('/api/orders/:id/track-link', auth(), h(async (req, res) => {
@@ -306,13 +291,13 @@ app.get('/api/track/:token', h(async (req, res) => {
   try { const d = jwt.verify(req.params.token, process.env.JWT_SECRET); if (d.t !== 'track') throw 0; id = d.sub; }
   catch { return res.status(401).json({ error: 'Invalid or expired tracking link' }); }
   const [s] = await db.query(SUB + ' WHERE so.id=?', [id]);
+  if (!s.length) return res.status(404).json({ error: 'Order not found' });
   const [d] = await details(s);
   delete d.address;
   res.json(d);
 }));
 
-// --- OFFERS ENDPOINTS (STEP 11) ---
-
+// ---------- OFFERS (Step 11) ----------
 const runOffers = async () => {
   const [st] = await db.query('SELECT o.id,o.pct,o.product_id,p.price,p.old_price FROM offers o JOIN products p ON p.id=o.product_id WHERE o.applied=0 AND o.done=0 AND o.starts_at<=NOW() AND o.ends_at>NOW()');
   for (const o of st) {
@@ -355,8 +340,7 @@ app.delete('/api/offers/:id', auth('admin', 'seller'), h(async (req, res) => {
   res.json({ ok: 1 });
 }));
 
-// --- CATEGORIES ADMIN CRUD ENDPOINTS (STEP 11) ---
-
+// ---------- CATEGORIES ADMIN (Step 11) ----------
 app.post('/api/admin/categories', auth('admin'), h(async (req, res) => {
   if (!req.body.name) return res.status(400).json({ error: 'Name required' });
   await db.query('INSERT INTO categories(name) VALUES(?)', [req.body.name.trim()]);
@@ -375,8 +359,7 @@ app.delete('/api/admin/categories/:id', auth('admin'), h(async (req, res) => {
   res.json({ ok: 1 });
 }));
 
-// --- ADMIN DASHBOARD STATS ENDPOINTS (STEP 11) ---
-
+// ---------- ADMIN DASHBOARD STATS (Step 11) ----------
 app.get('/api/admin/stats', auth('admin'), h(async (req, res) => {
   const days = { today: 1, 7: 7, 30: 30 }[req.query.range] || 7;
   const since = `CURDATE() - INTERVAL ${days - 1} DAY`;
@@ -386,13 +369,12 @@ app.get('/api/admin/stats', auth('admin'), h(async (req, res) => {
   const [daily] = await db.query(`SELECT DATE_FORMAT(created_at,'%Y-%m-%d') d, COUNT(*) n FROM orders WHERE created_at>=${since} GROUP BY d`);
   const J = `FROM order_items i JOIN sub_orders so ON so.id=i.sub_order_id JOIN orders o ON o.id=so.order_id JOIN products p ON p.id=i.product_id LEFT JOIN categories c ON c.id=p.category_id WHERE o.created_at>=${since} AND so.cancelled=0`;
   const [popular] = await db.query(`SELECT p.name, SUM(i.qty) qty ${J} GROUP BY p.id,p.name ORDER BY qty DESC LIMIT 5`);
-  const [cats] = await db.query(`SELECT COALESCE(c.name,'Other') name, SUM(i.qty) qty ${J} GROUP BY c.name ORDER BY c.name DESC LIMIT 5`);
+  const [cats] = await db.query(`SELECT COALESCE(c.name,'Other') name, SUM(i.qty) qty ${J} GROUP BY c.name ORDER BY qty DESC LIMIT 5`);
   const [low] = await db.query("SELECT id,name,stock FROM products WHERE status='active' AND stock<=5 ORDER BY stock LIMIT 10");
   res.json({ ...t, views: v.views, cust: r.cust, rep: r.rep, daily, popular, cats, low });
 }));
 
-// --- ADMIN PRODUCT CRUD ENDPOINTS ---
-
+// ---------- ADMIN PRODUCT CRUD ----------
 const PF = b => [b.name, b.category_id || 1, b.mood || null, +b.price, b.old_price ? +b.old_price : null, +b.stock || 0, b.image || 'https://placehold.co/300x300', b.description || null];
 const okProduct = b => b.name && +b.price > 0 && (+b.stock || 0) >= 0;
 
@@ -431,8 +413,7 @@ app.delete('/api/admin/products/:id', auth('admin'), h(async (req, res) => {
   res.json({ deleted: true });
 }));
 
-// --- SELLER & STOREFRONT ENDPOINTS (STEP 12) ---
-
+// ---------- SELLER + STOREFRONT (Step 12) ----------
 app.get('/api/me', auth(), h(async (req, res) => {
   const [[u]] = await db.query('SELECT id,name,role FROM users WHERE id=?', [req.user.id]);
   if (!u) return res.status(401).json({ error: 'Login required' });
@@ -570,8 +551,7 @@ app.delete('/api/stores/:id/follow', auth(), h(async (req, res) => {
   res.json({ ok: 1 });
 }));
 
-// --- STEP 13: NEAR ME, MALLS & STORE LOCATIONS ENDPOINTS ---
-
+// ---------- NEAR ME, MALLS, STORE LOCATIONS (Step 13) ----------
 const nowT = () => new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Dhaka', hourCycle: 'h23' });
 const isOpen = (o, c) => { const t = nowT(); return o <= c ? (t >= o && t <= c) : (t >= o || t <= c); };
 const HAV = '6371*ACOS(LEAST(1,COS(RADIANS(?))*COS(RADIANS(lat))*COS(RADIANS(lng)-RADIANS(?))+SIN(RADIANS(?))*SIN(RADIANS(lat))))';
@@ -604,9 +584,91 @@ app.put('/api/admin/stores/:id/location', auth('admin'), h(async (req, res) => {
   res.json({ ok: 1 });
 }));
 
-// Default admin seeding (admin@auraverse.com / admin123)
-(async () => {  
-  const [[a]] = await db.query("SELECT id FROM users WHERE role='admin'");  
+// ================= STEP 14: NOTIFICATIONS =================
+const NTYPES = ['order', 'wishlist', 'store', 'sale'];
+
+// notify(): respects the user's preferences; the same dedupe key never creates two alerts
+const notify = async (uid, type, message, link = null, dedupe = null) => {
+  const [[p]] = await db.query('SELECT enabled FROM notification_prefs WHERE user_id=? AND type=?', [uid, type]);
+  if (p && !p.enabled) return;
+  await db.query('INSERT IGNORE INTO notifications(user_id,type,message,link,dedupe) VALUES(?,?,?,?,?)', [uid, type, message, link, dedupe]);
+};
+
+const runAlerts = async () => {
+  // 1) order stage changes + rejected orders
+  const [ev] = await db.query('SELECT t.id,t.stage,so.id sid,so.order_id,o.user_id FROM tracking t JOIN sub_orders so ON so.id=t.sub_order_id JOIN orders o ON o.id=so.order_id WHERE t.notified=0');
+  for (const e of ev) {
+    await notify(e.user_id, 'order', `Order #${e.order_id}-${e.sid}: ${STAGES[e.stage - 1]}`, 'orders', `ev:${e.id}`);
+    await db.query('UPDATE tracking SET notified=1 WHERE id=?', [e.id]);
+  }
+  const [cx] = await db.query('SELECT so.id sid,so.order_id,o.user_id FROM sub_orders so JOIN orders o ON o.id=so.order_id WHERE so.cancelled=1 AND so.cancel_notified=0');
+  for (const e of cx) {
+    await notify(e.user_id, 'order', `Order #${e.order_id}-${e.sid} was rejected by the shop`, 'orders', `cx:${e.sid}`);
+    await db.query('UPDATE sub_orders SET cancel_notified=1 WHERE id=?', [e.sid]);
+  }
+  // 2) new products from followed shops
+  const [np] = await db.query("SELECT p.id,p.name,p.store_id,s.name store FROM products p JOIN stores s ON s.id=p.store_id WHERE p.notified=0 AND p.status='active'");
+  for (const p of np) {
+    const [f] = await db.query('SELECT user_id FROM store_follows WHERE store_id=?', [p.store_id]);
+    for (const x of f) await notify(x.user_id, 'store', `${p.store}: new arrival – ${p.name}`, `product:${p.id}`, `new:${p.id}`);
+    await db.query('UPDATE products SET notified=1 WHERE id=?', [p.id]);
+  }
+  // 3) wishlist: price drop, low stock, back in stock
+  const [w] = await db.query("SELECT w.user_id,w.product_id,w.price_at_save,w.was_out,p.name,p.price,p.stock FROM wishlist w JOIN products p ON p.id=w.product_id WHERE p.status='active'");
+  for (const r of w) {
+    const link = `product:${r.product_id}`;
+    if (+r.price !== +r.price_at_save) {
+      if (+r.price < +r.price_at_save) await notify(r.user_id, 'wishlist', `Price Drop! ${r.name} is now BDT ${r.price}`, link, `drop:${r.product_id}:${r.price}`);
+      await db.query('UPDATE wishlist SET price_at_save=? WHERE user_id=? AND product_id=?', [r.price, r.user_id, r.product_id]);
+    }
+    if (r.stock > 0 && r.stock <= 5) await notify(r.user_id, 'wishlist', `Only ${r.stock} left: ${r.name}`, link, `low:${r.product_id}`);
+    if (r.stock <= 0 && !r.was_out) await db.query('UPDATE wishlist SET was_out=1 WHERE user_id=? AND product_id=?', [r.user_id, r.product_id]);
+    if (r.stock > 0 && r.was_out) {
+      await notify(r.user_id, 'wishlist', `Back in stock: ${r.name}`, link);
+      await db.query('UPDATE wishlist SET was_out=0 WHERE user_id=? AND product_id=?', [r.user_id, r.product_id]);
+    }
+  }
+};
+setInterval(() => runAlerts().catch(console.error), 30000);
+runAlerts().catch(console.error);
+
+app.get('/api/notifications', auth(), h(async (req, res) => {
+  const [items] = await db.query('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50', [req.user.id]);
+  const [[u]] = await db.query('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND is_read=0', [req.user.id]);
+  res.json({ items, unread: u.n });
+}));
+
+app.post('/api/notifications/read', auth(), h(async (req, res) => {
+  if (req.body.id) await db.query('UPDATE notifications SET is_read=1 WHERE id=? AND user_id=?', [req.body.id, req.user.id]);
+  else await db.query('UPDATE notifications SET is_read=1 WHERE user_id=?', [req.user.id]);
+  res.json({ ok: 1 });
+}));
+
+app.get('/api/notification-prefs', auth(), h(async (req, res) => {
+  const [r] = await db.query('SELECT type,enabled FROM notification_prefs WHERE user_id=?', [req.user.id]);
+  const o = Object.fromEntries(NTYPES.map(t => [t, true]));
+  r.forEach(x => { o[x.type] = !!x.enabled; });
+  res.json(o);
+}));
+
+app.put('/api/notification-prefs', auth(), h(async (req, res) => {
+  const { type, enabled } = req.body;
+  if (!NTYPES.includes(type)) return res.status(400).json({ error: 'Bad type' });
+  await db.query('INSERT INTO notification_prefs VALUES(?,?,?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled)', [req.user.id, type, enabled ? 1 : 0]);
+  res.json({ ok: 1 });
+}));
+
+app.post('/api/admin/broadcast', auth('admin'), h(async (req, res) => {
+  const { message, segment } = req.body;
+  if (!message) return res.status(400).json({ error: 'Message required' });
+  const seg = { buyers: ' AND EXISTS(SELECT 1 FROM orders o WHERE o.user_id=u.id)', wishlist: ' AND EXISTS(SELECT 1 FROM wishlist w WHERE w.user_id=u.id)' }[segment] || '';
+  const [r] = await db.query(`INSERT INTO notifications(user_id,type,message) SELECT u.id,'sale',? FROM users u LEFT JOIN notification_prefs np ON np.user_id=u.id AND np.type='sale' WHERE u.role='customer' AND COALESCE(np.enabled,1)=1${seg}`, [message]);
+  res.json({ sent: r.affectedRows });
+}));
+
+// ---------- default admin (admin@auraverse.com / admin123) ----------
+(async () => {
+  const [[a]] = await db.query("SELECT id FROM users WHERE role='admin'");
   if (!a) await db.query("INSERT INTO users(name,email,password,role) VALUES('Admin','admin@auraverse.com',?,'admin')", [await bcrypt.hash('admin123', 10)]);
 })().catch(console.error);
 
