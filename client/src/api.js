@@ -1,22 +1,12 @@
-export async function api(path, method = 'GET', body) {
-  const token = localStorage.getItem('token');
-  const res = await fetch('http://localhost:5000/api' + path, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: 'Bearer ' + token } : {})
-    },
-    ...(body ? { body: JSON.stringify(body) } : {})
+export const API = import.meta.env.VITE_API || 'http://localhost:5000/api';
+
+export const api = (p, m = 'GET', b) =>
+  fetch(API + p, {
+    method: m,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.token || '') },
+    body: b && JSON.stringify(b),
+  }).then(async r => {
+    const d = await r.json();
+    if (!r.ok) throw Error(d.error);
+    return d;
   });
-
-  const text = await res.text();
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    throw new Error('Server error: ' + text.slice(0, 50));
-  }
-
-  if (!res.ok) throw new Error(data.error || 'Request failed');
-  return data;
-}

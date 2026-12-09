@@ -11,26 +11,27 @@ export default function Addresses({ selected, onSelect }) {
     catch (e) { setErr(e.message); }
   };
   const del = id => api('/addresses/' + id, 'DELETE').then(() => { if (selected === id && onSelect) onSelect(null); load(); });
+
   return (
-    <div>
+    <div className="space-y-2">
       {list.map(a => (
-        <div className="row" key={a.id}>
-          {onSelect && <input type="radio" checked={selected === a.id} onChange={() => onSelect(a.id)} />}
-          <span><b>{a.label}</b> · {a.line}, {a.city} · {a.phone}</span>
-          <button className="ghost" onClick={() => del(a.id)}>Delete</button>
-        </div>
+        <label key={a.id} className={'flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition ' + (selected === a.id ? 'border-plum-500 bg-plum-50' : 'border-plum-100 bg-white hover:border-plum-300')}>
+          {onSelect && <input type="radio" className="mt-1" checked={selected === a.id} onChange={() => onSelect(a.id)} />}
+          <span className="min-w-0 flex-1 text-sm"><b className="text-plum-800">{a.label}</b><br />{a.line}, {a.city}<br /><span className="text-plum-700/70">{a.phone}</span></span>
+          <button type="button" className="text-xs font-semibold text-rose-500 hover:text-rose-700" onClick={e => { e.preventDefault(); del(a.id); }}>Delete</button>
+        </label>
       ))}
-      {!list.length && <p>There is no saved address.</p>}
+      {!list.length && <p className="muted">No saved address yet.</p>}
       {open ? (
-        <div className="form">
-          <select value={f.label} onChange={s('label')}><option>Home</option><option>Work</option><option>Other</option></select>
-          <input placeholder="Address (house, road, area)" onChange={s('line')} />
-          <input placeholder="City" onChange={s('city')} />
-          <input placeholder="Phone" onChange={s('phone')} />
-          <p className="err">{err}</p>
-          <div className="row"><button onClick={save}>Save address</button><button className="ghost" onClick={() => setOpen(false)}>Cancel</button></div>
+        <div className="space-y-2 rounded-2xl bg-plum-50 p-3">
+          <select className="input" value={f.label} onChange={s('label')}><option>Home</option><option>Work</option><option>Other</option></select>
+          <input className="input" placeholder="Address (house, road, area)" onChange={s('line')} />
+          <input className="input" placeholder="City" onChange={s('city')} />
+          <input className="input" placeholder="Phone number" onChange={s('phone')} />
+          {err && <p className="err">{err}</p>}
+          <div className="flex gap-2"><button className="btn btn-sm" onClick={save}>Save address</button><button className="btn-ghost btn-sm" onClick={() => setOpen(false)}>Cancel</button></div>
         </div>
-      ) : <button className="ghost" onClick={() => setOpen(true)}>+ Add address</button>}
+      ) : <button className="btn-ghost btn-sm" onClick={() => setOpen(true)}>+ Add address</button>}
     </div>
   );
 }
