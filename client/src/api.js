@@ -1,4 +1,4 @@
-export const API = import.meta.env.VITE_API || 'http://localhost:5000/api';
+export const API = import.meta.env.VITE_API || 'https://auraverse-ack1.onrender.com/api';
 
 export const api = (p, m = 'GET', b) =>
   fetch(API + p, {
