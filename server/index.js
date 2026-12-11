@@ -1683,6 +1683,37 @@ const ensureSchema = async () => {
     }
     for (const [k, v] of [['whatsapp', ''], ['bkash_number', ''], ['nagad_number', ''], ['bkash_type', 'Personal'], ['nagad_type', 'Personal'], ['delivery_fee', '60'], ['score_weights', JSON.stringify(DEFAULT_W)]])
       await db.query('INSERT IGNORE INTO settings(k,v) VALUES(?,?)', [k, v]);
+    // shop #1 owns every product the admin adds, and the product form needs categories: create them in a brand new database
+    const [[s1]] = await db.query('SELECT COUNT(*) n FROM stores WHERE id=1');
+    if (!s1.n) await db.query("INSERT INTO stores(id,name,description,address,status,lat,lng,delivery,delivery_min,rating) VALUES(1,'AuraVerse','AuraVerse own products','AuraVerse pickup point','approved',24.8963,91.8706,1,45,4.9)");
+    const [[c0]] = await db.query('SELECT COUNT(*) n FROM categories');
+    if (!c0.n) await db.query("INSERT INTO categories(name) VALUES('Fashion'),('Beauty'),('Care'),('Lifestyle')");
+    // optional: SEED_DEMO=true fills an EMPTY shop with sample products, shops and a coupon so the site looks complete
+    if (process.env.SEED_DEMO === 'true') {
+      const [[pc]] = await db.query('SELECT COUNT(*) n FROM products');
+      if (!pc.n) {
+        const [cs] = await db.query('SELECT id,name FROM categories'), cid = n => (cs.find(x => x.name === n) || cs[0]).id;
+        const [[mc]] = await db.query('SELECT COUNT(*) n FROM malls');
+        if (!mc.n) await db.query("INSERT INTO malls(id,name,address,lat,lng,open_time,close_time,rating) VALUES(1,'City Centre Mall','Main road',24.9050,91.8800,'10:00:00','22:00:00',4.6)");
+        for (const [id, name, cat, lat, lng, mall, dl] of [[2, 'Rosewood Boutique', 'Fashion', 24.9010, 91.8650, null, 1], [3, 'Glow Beauty Corner', 'Beauty', 24.8900, 91.8720, null, 1], [4, 'Pearl House', 'Jewellery', 24.8830, 91.8600, null, 0], [5, 'Gift Corner', 'Gifts', 24.8990, 91.8780, 1, 1], [6, 'Mall Fashion Hub', 'Fashion', 24.9051, 91.8801, 1, 0]]) {
+          const [[ex]] = await db.query('SELECT COUNT(*) n FROM stores WHERE id=?', [id]);
+          if (!ex.n) await db.query("INSERT INTO stores(id,name,status,category,lat,lng,mall_id,delivery,delivery_min,rating) VALUES(?,?,'approved',?,?,?,?,?,45,4.5)", [id, name, cat, lat, lng, mall, dl]);
+        }
+        const demo = [
+          [1, 'Fashion', 'Rosewood wrap dress', 'Elegant', 800, 1050, 10, 'https://placehold.co/600x600/fbcfe8/7f2763?text=Dress', 'Elegant pink wrap dress, perfect for birthdays and Eid.', 4.7, 156],
+          [1, 'Fashion', 'Satin mini bag', 'Party', 450, 600, 3, 'https://placehold.co/600x600/e9d5ff/5b21b6?text=Bag', 'Black satin mini bag for parties and evenings.', 4.5, 194],
+          [1, 'Fashion', 'Pearl drop earrings', 'Cute', 250, null, 20, 'https://placehold.co/600x600/fef3c7/92400e?text=Earrings', 'Cute white pearl drop earrings with a gold finish.', 4.6, 157],
+          [1, 'Beauty', 'Oud rose perfume', 'Elegant', 350, null, 15, 'https://placehold.co/600x600/ffe4e6/9f1239?text=Perfume', 'Long-lasting oud and rose perfume, a lovely gift.', 4.7, 221],
+          [2, 'Fashion', 'Block heel sandals', 'Casual', 1150, null, 8, 'https://placehold.co/600x600/fed7aa/9a3412?text=Heels', 'Comfortable beige block heel sandals for everyday wear.', 4.4, 88],
+          [2, 'Fashion', 'Modest abaya set', 'Modest', 1900, 2200, 5, 'https://placehold.co/600x600/e5e7eb/3f1030?text=Abaya', 'Modest black abaya set with a soft scarf.', 4.6, 60],
+          [3, 'Beauty', 'Glow lip tint', 'Cute', 300, null, 30, 'https://placehold.co/600x600/fecdd3/9f1239?text=Lip+tint', 'Cute pink lip tint with a natural glow.', 4.8, 120],
+        ];
+        for (const [sid, cat, name, mood, price, old, stock, img, desc, rating, sold] of demo)
+          await db.query('INSERT INTO products(store_id,category_id,name,mood,price,old_price,stock,image,description,rating,sold) VALUES(?,?,?,?,?,?,?,?,?,?,?)', [sid, cid(cat), name, mood, price, old, stock, img, desc, rating, sold]);
+        await db.query("INSERT IGNORE INTO coupons(code,kind,value,expires,usage_limit) VALUES('AURA10','flat',150,'2027-12-31',100)");
+        console.log('Demo products added');
+      }
+    }
     console.log('Database is ready');
   } catch (e) { console.error('Database check failed:', e.message); }
 };
