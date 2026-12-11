@@ -1,3 +1,12 @@
+// Copies ALL data (products, offers, shops, users, settings, orders...) from your laptop database (XAMPP)
+// into the cloud database (Aiven), in one go.
+//
+// 1. Add these lines to server/.env (the DB_* lines stay as they are, they point to your laptop):
+//      CLOUD_DB_HOST=...      CLOUD_DB_PORT=...      CLOUD_DB_USER=avnadmin
+//      CLOUD_DB_PASS=...      CLOUD_DB_NAME=defaultdb
+// 2. Start XAMPP MySQL, then in the server folder run:   node copy-to-cloud.js
+//
+// WARNING: it REPLACES the data in the cloud database with the data from your laptop.
 require('dotenv').config({ quiet: true });
 const mysql = require('mysql2/promise');
 const fs = require('fs');
