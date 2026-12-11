@@ -21,6 +21,7 @@ import Help from './Help.jsx';
 import Ask from './Ask.jsx';
 import SearchBox from './SearchBox.jsx';
 import ThemePicker from './ThemePicker.jsx';
+import ApiStatus from './ApiStatus.jsx';
 
 const CATS = ['Fashion', 'Beauty', 'Care', 'Lifestyle'];
 
@@ -102,6 +103,7 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen flex-col">
+      <ApiStatus />
       {splash && <Splash onDone={finishSplash} />}
 
       {/* soft moving colour glow behind everything (follows the colour theme) */}

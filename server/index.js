@@ -10,7 +10,10 @@ dotenv.config();
 
 const app = express();
 app.set('trust proxy', 1);
-app.use(cors({ origin: process.env.CLIENT_URL || true }));
+const allowedOrigins = (process.env.CLIENT_URL || '').split(',').map(x => x.trim().replace(/\/+$/, '')).filter(Boolean);
+app.use(cors({
+  origin: (origin, cb) => cb(null, !origin || !allowedOrigins.length || allowedOrigins.includes(origin) || /^https?:\/\/localhost(:\d+)?$/.test(origin) || /^https:\/\/[a-z0-9-]+\.netlify\.app$/.test(origin)),
+}));
 app.use(express.json({ limit: '8mb' }));
 
 // tiny in-memory rate limiter (login, register and AI routes)
@@ -72,6 +75,41 @@ app.get('/api/health', h(async (req, res) => {
   await db.query('SELECT 1');
   res.json({ server: 'ok', database: 'ok' });
 }));
+
+// A plain-language health report: open /api/diagnose in the browser to see what is wrong (no secrets are shown, only yes/no).
+app.get('/api/diagnose', async (req, res) => {
+  const e = process.env, tips = [];
+  const out = {
+    server: 'ok', time: new Date().toISOString(),
+    settings: {
+      DB_HOST: e.DB_HOST ? 'set' : 'MISSING', DB_PORT: e.DB_PORT || '(default 3306)', DB_USER: e.DB_USER ? 'set' : 'MISSING', DB_PASS: e.DB_PASS ? 'set' : '(empty)',
+      DB_NAME: e.DB_NAME || '(default auraverse)', DB_SSL: e.DB_SSL ? 'on' : 'off', JWT_SECRET: e.JWT_SECRET ? 'set' : 'MISSING',
+      CLIENT_URL: e.CLIENT_URL || '(not set, any website is allowed)', GEMINI_API_KEY: e.GEMINI_API_KEY ? 'set' : 'not set (AI uses the built-in mode)', CARD_PAYMENT: e.SSLCOMMERZ_STORE_ID ? 'on' : 'off',
+    },
+    tips,
+  };
+  if (!e.JWT_SECRET) tips.push('JWT_SECRET is missing, so nobody can log in. Add it in the host Environment settings.');
+  if (e.RENDER && (!e.DB_HOST || e.DB_HOST === 'localhost' || e.DB_HOST === '127.0.0.1')) tips.push('DB_HOST is missing or "localhost". A hosted server cannot use the database on your laptop. Use the Aiven host name.');
+  try {
+    await db.query('SELECT 1');
+    out.database = 'connected';
+    const n = async sql => (await db.query(sql))[0][0].n;
+    out.counts = { users: await n('SELECT COUNT(*) n FROM users'), admins: await n("SELECT COUNT(*) n FROM users WHERE role='admin'"), products: await n("SELECT COUNT(*) n FROM products WHERE status='active'"), orders: await n('SELECT COUNT(*) n FROM orders') };
+    if (!out.counts.products) tips.push('The database has no products. Import your data (DBeaver) or add products from Admin.');
+    if (!out.counts.admins) tips.push('There is no admin account yet. Restart the server once, or set ADMIN_PASSWORD.');
+    if (e.CLIENT_URL && /\/\s*$/.test(e.CLIENT_URL)) tips.push('CLIENT_URL ends with "/". It still works, but you can remove the last "/".');
+  } catch (err) {
+    out.database = 'ERROR: ' + err.message;
+    if (/ECONNREFUSED|ETIMEDOUT/.test(err.message)) tips.push('The server cannot reach the database. Check DB_HOST and DB_PORT (Aiven uses its own port, not 3306).');
+    else if (/ENOTFOUND/.test(err.message)) tips.push('DB_HOST is spelled wrong or not found.');
+    else if (/Access denied/i.test(err.message)) tips.push('DB_USER or DB_PASS is wrong. Copy them again from Aiven.');
+    else if (/Unknown database/i.test(err.message)) tips.push('DB_NAME is wrong. On Aiven it is usually defaultdb.');
+    else if (/SSL|secure/i.test(err.message)) tips.push('Set DB_SSL=true (Aiven needs a secure connection).');
+    else tips.push('Read the database error above and compare with your Aiven connection details.');
+  }
+  if (!tips.length) tips.push('Everything looks fine.');
+  res.json(out);
+});
 
 app.get('/api/categories', h(async (req, res) => {
   const [r] = await db.query('SELECT * FROM categories');
@@ -466,7 +504,7 @@ const runOffers = async () => {
   }
 };
 setInterval(() => runOffers().catch(console.error), 60000);
-runOffers().catch(console.error);
+setTimeout(() => runOffers().catch(console.error), 8000); // after the database check
 
 const offerWhere = req => req.user.role === 'seller' ? [' WHERE st.owner_id=?', [req.user.id]] : ['', []];
 
@@ -780,7 +818,7 @@ const runAlerts = async () => {
   }
 };
 setInterval(() => runAlerts().catch(console.error), 30000);
-runAlerts().catch(console.error);
+setTimeout(() => runAlerts().catch(console.error), 8000); // after the database check
 
 app.get('/api/notifications', auth(), h(async (req, res) => {
   const [items] = await db.query('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50', [req.user.id]);
@@ -1500,7 +1538,7 @@ const recomputeScores = async () => {
   }
 };
 setInterval(() => recomputeScores().catch(console.error), 5 * 60 * 1000);
-recomputeScores().catch(console.error);
+setTimeout(() => recomputeScores().catch(console.error), 8000); // after the database check
 
 app.get('/api/admin/score-weights', auth('admin'), h(async (req, res) => res.json(await getWeights())));
 
@@ -1614,12 +1652,53 @@ const runStockAlerts = async () => {
   await db.query('UPDATE products SET low_flag=0 WHERE stock>5 AND low_flag=1');
 };
 setInterval(() => runStockAlerts().catch(console.error), 30000);
-runStockAlerts().catch(console.error);
+setTimeout(() => runStockAlerts().catch(console.error), 8000); // after the database check
 
 // ---------- default admin (admin@auraverse.com / admin123). Change the password from Profile! ----------
+// Creates any missing table or column when the server starts (works on MySQL 8 and MariaDB), so an imported database never breaks orders.
+const NEEDED_COLUMNS = [
+  ['stores', 'description', 'VARCHAR(255) NULL'], ['stores', 'address', 'VARCHAR(255) NULL'], ['stores', 'whatsapp', 'VARCHAR(20) NULL'],
+  ['stores', 'status', "ENUM('pending','approved','rejected') DEFAULT 'approved'"], ['stores', 'note', 'VARCHAR(255) NULL'], ['stores', 'lat', 'DECIMAL(9,6) NULL'], ['stores', 'lng', 'DECIMAL(9,6) NULL'],
+  ['stores', 'category', 'VARCHAR(20) NULL'], ['stores', 'mall_id', 'INT NULL'], ['stores', 'open_time', "TIME DEFAULT '10:00:00'"], ['stores', 'close_time', "TIME DEFAULT '21:00:00'"],
+  ['stores', 'delivery', 'TINYINT DEFAULT 0'], ['stores', 'delivery_min', 'INT DEFAULT 45'], ['stores', 'rating', 'DECIMAL(2,1) DEFAULT 0'],
+  ['products', 'description', 'TEXT NULL'], ['products', 'rating', 'DECIMAL(2,1) DEFAULT 0'], ['products', 'sold', 'INT DEFAULT 0'], ['products', 'created_at', 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP'],
+  ['products', 'notified', 'TINYINT DEFAULT 0'], ['products', 'smart_score', 'DECIMAL(5,2) DEFAULT 0'], ['products', 'low_flag', 'TINYINT DEFAULT 0'],
+  ['orders', 'subtotal', 'DECIMAL(10,2) DEFAULT 0'], ['orders', 'delivery_fee', 'DECIMAL(10,2) DEFAULT 0'], ['orders', 'discount', 'DECIMAL(10,2) DEFAULT 0'], ['orders', 'coupon_id', 'INT NULL'],
+  ['orders', 'payment', "VARCHAR(10) DEFAULT 'COD'"], ['orders', 'payment_status', "VARCHAR(12) DEFAULT 'cod'"], ['orders', 'payment_ref', 'VARCHAR(60) NULL'], ['orders', 'payment_from', 'VARCHAR(20) NULL'], ['orders', 'paid_at', 'DATETIME NULL'],
+  ['sub_orders', 'cancelled', 'TINYINT DEFAULT 0'], ['sub_orders', 'cancel_notified', 'TINYINT DEFAULT 0'], ['tracking', 'notified', 'TINYINT DEFAULT 0'],
+  ['wishlist', 'was_out', 'TINYINT DEFAULT 0'], ['wishlist', 'price_at_save', 'DECIMAL(10,2) NULL'], ['product_views', 'user_id', 'INT NULL'],
+];
+const ensureSchema = async () => {
+  try {
+    const fs = require('fs'), file = require('path').join(__dirname, 'schema.sql');
+    if (fs.existsSync(file)) {
+      for (const raw of fs.readFileSync(file, 'utf8').split(/;\s*\n/)) {
+        const st = raw.replace(/--.*$/gm, '').trim();
+        if (/^CREATE TABLE/i.test(st)) await db.query(st.replace(/^CREATE TABLE\s+/i, 'CREATE TABLE IF NOT EXISTS '));
+      }
+    }
+    for (const [t, c, def] of NEEDED_COLUMNS) {
+      const [[x]] = await db.query('SELECT COUNT(*) n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?', [t, c]);
+      if (!x.n) { await db.query(`ALTER TABLE \`${t}\` ADD COLUMN \`${c}\` ${def}`); console.log(`Added column ${t}.${c}`); }
+    }
+    for (const [k, v] of [['whatsapp', ''], ['bkash_number', ''], ['nagad_number', ''], ['bkash_type', 'Personal'], ['nagad_type', 'Personal'], ['delivery_fee', '60'], ['score_weights', JSON.stringify(DEFAULT_W)]])
+      await db.query('INSERT IGNORE INTO settings(k,v) VALUES(?,?)', [k, v]);
+    console.log('Database is ready');
+  } catch (e) { console.error('Database check failed:', e.message); }
+};
+
 (async () => {
+  await ensureSchema();
   const [[a]] = await db.query("SELECT id FROM users WHERE role='admin'");
   if (!a) await db.query("INSERT INTO users(name,email,password,role) VALUES('Admin','admin@auraverse.com',?,'admin')", [await bcrypt.hash('admin123', 10)]);
+  // emergency: set ADMIN_PASSWORD (and optionally ADMIN_EMAIL) in the host's environment to reset the admin login, then remove it
+  if (process.env.ADMIN_PASSWORD) {
+    const email = (process.env.ADMIN_EMAIL || 'admin@auraverse.com').toLowerCase(), hash = await bcrypt.hash(process.env.ADMIN_PASSWORD, 10);
+    const [[u]] = await db.query('SELECT id FROM users WHERE email=?', [email]);
+    if (u) await db.query("UPDATE users SET password=?, role='admin' WHERE id=?", [hash, u.id]);
+    else await db.query("INSERT INTO users(name,email,password,role) VALUES('Admin',?,?,'admin')", [email, hash]);
+    console.log('Admin login reset for', email);
+  }
 })().catch(console.error);
 
 const PORT = process.env.PORT || 5000;
